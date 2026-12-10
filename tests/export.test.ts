@@ -3,7 +3,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.ts';
 import { ordersWorkbook, selectOrders, toDate } from '../server/domain/export.ts';
-import { seededDb } from './helpers.ts';
+import { badgeAgent, seededDb, TEST_SECRET } from './helpers.ts';
 
 async function readWorkbook(buffer: Buffer): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
@@ -27,8 +27,8 @@ describe('exportação de ordens', () => {
   });
 
   it('gera planilha com abas de ordens, etapas e materiais', async () => {
-    const db = seededDb();
-    const orders = selectOrders(db, { filters: { topLevelOnly: true } });
+    const db = await seededDb();
+    const orders = await selectOrders(db, { filters: { topLevelOnly: true } });
     const workbook = await readWorkbook(await ordersWorkbook(orders));
     expect(workbook.worksheets.map((s) => s.name)).toEqual(['Ordens', 'Etapas', 'Materiais']);
     const ordersSheet = workbook.getWorksheet('Ordens');
@@ -39,14 +39,14 @@ describe('exportação de ordens', () => {
     expect(String(workbook.getWorksheet('Etapas')?.getRow(2).getCell(6).value)).toMatch(/\(\d+\)/);
   });
 
-  it('respeita ids selecionados na ordem informada', () => {
-    const db = seededDb();
-    expect(selectOrders(db, { ids: [2, 1] }).map((o) => o.id)).toEqual([2, 1]);
+  it('respeita ids selecionados na ordem informada', async () => {
+    const db = await seededDb();
+    expect((await selectOrders(db, { ids: [2, 1] })).map((o) => o.id)).toEqual([2, 1]);
   });
 
   it('baixa o arquivo pela API', async () => {
-    const app = createApp(seededDb());
-    const res = await request(app).get('/api/orders/export.xlsx?ids=1').buffer(true).parse(binaryParser);
+    const api = await badgeAgent(createApp(await seededDb(), { sessionSecret: TEST_SECRET }));
+    const res = await api.get('/api/orders/export.xlsx?ids=1').buffer(true).parse(binaryParser);
     expect(res.status).toBe(200);
     expect(res.headers['content-disposition']).toMatch(/ordens-producao-.*\.xlsx/);
     const workbook = await readWorkbook(res.body as Buffer);
@@ -54,7 +54,7 @@ describe('exportação de ordens', () => {
   });
 
   it('rejeita ids malformados', async () => {
-    const app = createApp(seededDb());
-    expect((await request(app).get('/api/orders/export.xlsx?ids=1,abc')).status).toBe(400);
+    const api = await badgeAgent(createApp(await seededDb(), { sessionSecret: TEST_SECRET }));
+    expect((await api.get('/api/orders/export.xlsx?ids=1,abc')).status).toBe(400);
   });
 });

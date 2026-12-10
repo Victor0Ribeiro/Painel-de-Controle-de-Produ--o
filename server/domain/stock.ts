@@ -69,18 +69,18 @@ const withTotals = (row: RawRow): StockRow => ({
 
 const STOCK_SELECT = `
   SELECT i.id, i.code, i.description, i.type, i.unit, i.active, i.stock,
-         COALESCE((SELECT SUM(MAX(m.qty_required - m.qty_picked, 0)) FROM order_materials m
-                   JOIN production_orders o ON o.id = m.order_id
+         COALESCE((SELECT SUM(GREATEST(m.qty_required - m.qty_picked, 0)) FROM mrp.order_materials m
+                   JOIN mrp.production_orders o ON o.id = m.order_id
                    WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0) AS reserved,
-         COALESCE((SELECT SUM(m.qty_picked) FROM order_materials m
-                   JOIN production_orders o ON o.id = m.order_id
+         COALESCE((SELECT SUM(m.qty_picked) FROM mrp.order_materials m
+                   JOIN mrp.production_orders o ON o.id = m.order_id
                    WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0) AS picked,
-         COALESCE((SELECT SUM(o.quantity) FROM production_orders o
+         COALESCE((SELECT SUM(o.quantity) FROM mrp.production_orders o
                    WHERE o.item_id = i.id AND o.status IN ${OPEN}), 0) AS incoming,
-         (SELECT COUNT(DISTINCT m.order_id) FROM order_materials m
-            JOIN production_orders o ON o.id = m.order_id
+         (SELECT COUNT(DISTINCT m.order_id) FROM mrp.order_materials m
+            JOIN mrp.production_orders o ON o.id = m.order_id
             WHERE m.item_id = i.id AND o.status IN ${OPEN}) AS open_orders
-  FROM items i`;
+  FROM mrp.items i`;
 
 const MATCHES: Record<StockSituation, (row: StockRow) => boolean> = {
   FALTA: (row) => row.available < 0,
@@ -90,44 +90,44 @@ const MATCHES: Record<StockSituation, (row: StockRow) => boolean> = {
 };
 
 /** Stock position of every item, with reservations and picked quantities from open orders. */
-export function listStock(db: Db, filters: StockFilters = {}): StockRow[] {
+export async function listStock(db: Db, filters: StockFilters = {}): Promise<StockRow[]> {
   const where: string[] = ['1 = 1'];
   const params: string[] = [];
   if (filters.q) {
-    where.push('(i.code LIKE ? OR i.description LIKE ?)');
+    where.push('(i.code ILIKE ? OR i.description ILIKE ?)');
     params.push(`%${filters.q}%`, `%${filters.q}%`);
   }
   if (filters.type) {
     where.push('i.type = ?');
     params.push(filters.type);
   }
-  const rows = all<RawRow>(db, `${STOCK_SELECT} WHERE ${where.join(' AND ')} ORDER BY i.code`, ...params).map(withTotals);
+  const rows = (await all<RawRow>(db, `${STOCK_SELECT} WHERE ${where.join(' AND ')} ORDER BY i.code`, ...params)).map(withTotals);
   const situation = filters.situation;
   return situation ? rows.filter(MATCHES[situation]) : rows;
 }
 
 /** One item's stock plus which open orders reserve or already picked it. */
-export function getItemStock(db: Db, itemId: number): StockDetail {
-  const item: Item = getItemRow(db, itemId);
-  const [raw] = all<RawRow>(db, `${STOCK_SELECT} WHERE i.id = ?`, item.id);
+export async function getItemStock(db: Db, itemId: number): Promise<StockDetail> {
+  const item: Item = await getItemRow(db, itemId);
+  const [raw] = await all<RawRow>(db, `${STOCK_SELECT} WHERE i.id = ?`, item.id);
   if (!raw) throw new Error('unreachable: item exists');
-  const allocations = all<StockAllocation>(
+  const allocations = await all<StockAllocation>(
     db,
     `SELECT o.id AS order_id, o.number AS order_number, o.status AS order_status, o.due_date,
             p.code AS product_code, p.description AS product_description,
-            m.qty_required, m.qty_picked, MAX(m.qty_required - m.qty_picked, 0) AS pending,
+            m.qty_required, m.qty_picked, GREATEST(m.qty_required - m.qty_picked, 0) AS pending,
             opr.name AS picked_by_name, m.picked_at
-     FROM order_materials m
-     JOIN production_orders o ON o.id = m.order_id
-     JOIN items p ON p.id = o.item_id
-     LEFT JOIN operators opr ON opr.id = m.picked_by
+     FROM mrp.order_materials m
+     JOIN mrp.production_orders o ON o.id = m.order_id
+     JOIN mrp.items p ON p.id = o.item_id
+     LEFT JOIN mrp.operators opr ON opr.id = m.picked_by
      WHERE m.item_id = ? AND o.status IN ${OPEN}
      ORDER BY COALESCE(o.due_date, '9999'), o.id`,
     item.id,
   );
-  const incoming = all<StockDetail['incoming_orders'][number]>(
+  const incoming = await all<StockDetail['incoming_orders'][number]>(
     db,
-    `SELECT id, number, status, quantity, due_date FROM production_orders
+    `SELECT id, number, status, quantity, due_date FROM mrp.production_orders
      WHERE item_id = ? AND status IN ${OPEN} ORDER BY COALESCE(due_date, '9999'), id`,
     item.id,
   );

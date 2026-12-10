@@ -1,0 +1,49 @@
+// Builds the app for Vercel using the Build Output API (https://vercel.com/docs/build-output-api):
+//   .vercel/output/static              → the React app (served by Vercel's CDN)
+//   .vercel/output/functions/api.func  → the Express API bundled into one serverless function
+// Bundling with esbuild avoids depending on how Vercel compiles TypeScript (`.ts` imports).
+import { execSync } from 'node:child_process';
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { build } from 'esbuild';
+
+const OUT = '.vercel/output';
+const FUNC = `${OUT}/functions/api.func`;
+const NODE_RUNTIME = 'nodejs22.x';
+
+await rm(OUT, { recursive: true, force: true });
+
+execSync('npx vite build', { stdio: 'inherit' });
+await mkdir(`${OUT}/static`, { recursive: true });
+await cp('dist', `${OUT}/static`, { recursive: true });
+
+await build({
+  entryPoints: ['server/vercel.ts'],
+  outfile: `${FUNC}/index.mjs`,
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  // Some dependencies (exceljs) still call require(); give the ESM bundle a real one.
+  banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+  legalComments: 'none',
+  logLevel: 'info',
+});
+
+await writeFile(`${FUNC}/.vc-config.json`, JSON.stringify({
+  runtime: NODE_RUNTIME,
+  handler: 'index.mjs',
+  launcherType: 'Nodejs',
+  shouldAddHelpers: false,
+  maxDuration: 30,
+}, null, 2));
+
+await writeFile(`${OUT}/config.json`, JSON.stringify({
+  version: 3,
+  routes: [
+    { src: '^/api(/.*)?$', dest: '/api' },
+    { handle: 'filesystem' },
+    { src: '^/(.*)$', dest: '/index.html' },
+  ],
+}, null, 2));
+
+console.log(`\nVercel output pronto em ${OUT}`);

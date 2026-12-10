@@ -1,10 +1,13 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { ROLE_LABEL, type Capability, type Role } from '../../server/permissions.ts';
 import { GlobalSearch } from './components/GlobalSearch.tsx';
 import { Icon, type IconName } from './components/icons.tsx';
-import { Toaster } from './components/ui.tsx';
+import { Avatar, Toaster } from './components/ui.tsx';
+import { AuthGate, useAuth, type Me } from './auth.tsx';
 import Dashboard from './pages/Dashboard.tsx';
+import Evaluations from './pages/Evaluations.tsx';
 import History from './pages/History.tsx';
 import ItemEdit from './pages/ItemEdit.tsx';
 import Items from './pages/Items.tsx';
@@ -13,6 +16,7 @@ import OrderDetail from './pages/OrderDetail.tsx';
 import OrderNew from './pages/OrderNew.tsx';
 import OrderPrint from './pages/OrderPrint.tsx';
 import Orders from './pages/Orders.tsx';
+import People from './pages/People.tsx';
 import Picking from './pages/Picking.tsx';
 import Production from './pages/Production.tsx';
 import Registry from './pages/Registry.tsx';
@@ -22,42 +26,51 @@ import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './t
 import { usePersisted } from './usePersisted.ts';
 import './styles.css';
 
-interface NavItem { to: string; label: string; icon: IconName; end?: boolean }
+/** Who may open a screen: a capability, or a custom rule (sector leaders on Avaliações). */
+type Access = Capability | ((me: Me) => boolean);
 
-const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
+interface Screen { to: string; label: string; icon: IconName; access: Access; element: ReactElement; end?: boolean; short?: string }
+
+const canEvaluate = (me: Me) => me.capabilities.includes('people.dashboard') || me.ledSectorId !== null;
+
+/*
+ * Each person sees only the screens their roles use. The server checks every request anyway:
+ * hiding a menu here is convenience, not protection.
+ */
+const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
   {
     title: 'Planejamento',
-    items: [
-      { to: '/', label: 'Painel', icon: 'dashboard', end: true },
-      { to: '/ordens', label: 'Ordens de produção', icon: 'orders' },
-      { to: '/roteiros', label: 'Roteiros de item', icon: 'routing' },
+    screens: [
+      { to: '/', label: 'Painel', short: 'Painel', icon: 'dashboard', end: true, access: 'reports.read', element: <Dashboard /> },
+      { to: '/ordens', label: 'Ordens de produção', short: 'Ordens', icon: 'orders', access: 'orders.read', element: <Orders /> },
+      { to: '/roteiros', label: 'Roteiros de item', icon: 'routing', access: 'items.read', element: <Items /> },
     ],
   },
   {
     title: 'Chão de fábrica',
-    items: [
-      { to: '/almoxarifado', label: 'Almoxarifado', icon: 'package' },
-      { to: '/estoque', label: 'Estoque', icon: 'warehouse' },
-      { to: '/producao', label: 'Linha de produção', icon: 'factory' },
-      { to: '/sequencias', label: 'Sequência por pessoa', icon: 'queue' },
-      { to: '/meu-posto', label: 'Meu posto', icon: 'user' },
+    screens: [
+      { to: '/almoxarifado', label: 'Almoxarifado', short: 'Separação', icon: 'package', access: 'picking', element: <Picking /> },
+      { to: '/estoque', label: 'Estoque', icon: 'warehouse', access: 'stock.read', element: <Stock /> },
+      { to: '/producao', label: 'Linha de produção', short: 'Linha', icon: 'factory', access: 'production.board', element: <Production /> },
+      { to: '/sequencias', label: 'Sequência por pessoa', icon: 'queue', access: 'production.assign', element: <Sequences /> },
+      { to: '/meu-posto', label: 'Meu posto', short: 'Meu posto', icon: 'user', access: 'production.report', element: <MyStation /> },
     ],
   },
   {
-    title: 'Consultas e cadastros',
-    items: [
-      { to: '/historico', label: 'Histórico', icon: 'history' },
-      { to: '/cadastros', label: 'Operadores e postos', icon: 'users' },
+    title: 'Pessoas e cadastros',
+    screens: [
+      { to: '/historico', label: 'Histórico', icon: 'history', access: 'reports.read', element: <History /> },
+      { to: '/colaboradores', label: 'Colaboradores', icon: 'users', access: 'people.manage', element: <People /> },
+      { to: '/avaliacoes', label: 'Avaliações', icon: 'target', access: canEvaluate, element: <Evaluations /> },
+      { to: '/cadastros', label: 'Postos e máquinas', icon: 'wrench', access: 'resources.write', element: <Registry /> },
     ],
   },
 ];
 
-const BOTTOM_NAV: NavItem[] = [
-  { to: '/', label: 'Painel', icon: 'dashboard', end: true },
-  { to: '/ordens', label: 'Ordens', icon: 'orders' },
-  { to: '/producao', label: 'Linha', icon: 'factory' },
-  { to: '/meu-posto', label: 'Meu posto', icon: 'user' },
-];
+const ALL_SCREENS = SCREEN_GROUPS.flatMap((g) => g.screens);
+const BOTTOM_NAV_SIZE = 4;
+
+const allowed = (me: Me, access: Access): boolean => (typeof access === 'function' ? access(me) : me.capabilities.includes(access));
 
 const THEME_LABEL: Record<ThemeMode, { label: string; icon: IconName }> = {
   auto: { label: 'Tema: automático', icon: 'monitor' },
@@ -74,12 +87,23 @@ function Brand() {
   );
 }
 
+function roleSummary(me: Me): string {
+  if (me.master) return 'Acesso total';
+  return me.roles.map((r) => ROLE_LABEL[r as Role] ?? r).join(', ') || 'Sem perfil';
+}
+
 function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = usePersisted<ThemeMode>(THEME_KEY, readTheme());
   const location = useLocation();
+  const { me, can, logout, changeSecret } = useAuth();
   useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => applyTheme(theme), [theme]);
+
+  const screens = ALL_SCREENS.filter((s) => allowed(me, s.access));
+  const home = screens[0];
+  const bottom = screens.filter((s) => s.short).slice(0, BOTTOM_NAV_SIZE);
+  const newOrder = can('orders.write');
 
   if (location.pathname.endsWith('/imprimir')) {
     return (
@@ -94,23 +118,38 @@ function Shell() {
     <div className={`shell ${menuOpen ? 'menu-open' : ''}`}>
       <aside className="sidebar" aria-label="Navegação principal">
         <div className="sidebar-brand"><Brand /></div>
-        <Link to="/ordens/nova" className="btn btn-primary sidebar-cta"><Icon name="plus" size={16} /> Nova OP</Link>
+        {newOrder && <Link to="/ordens/nova" className="btn btn-primary sidebar-cta"><Icon name="plus" size={16} /> Nova OP</Link>}
         <nav className="sidebar-nav">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="nav-group">
-              <div className="nav-group-title">{group.title}</div>
-              {group.items.map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
+          {SCREEN_GROUPS.map((group) => {
+            const visible = group.screens.filter((s) => allowed(me, s.access));
+            if (visible.length === 0) return null;
+            return (
+              <div key={group.title} className="nav-group">
+                <div className="nav-group-title">{group.title}</div>
+                {visible.map((item) => (
+                  <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            );
+          })}
         </nav>
         <button type="button" className="theme-toggle" onClick={() => setTheme(nextTheme(theme))} title="Alternar tema">
           <Icon name={THEME_LABEL[theme].icon} size={16} /> {THEME_LABEL[theme].label}
         </button>
+        <div className="user-chip">
+          <Avatar name={me.name} />
+          <span className="grow">
+            <strong className="ellipsis">{me.name}</strong>
+            <small className="ellipsis">{roleSummary(me)}</small>
+            <button type="button" className="link-button" onClick={changeSecret}>
+              {me.mustChange ? '⚠ ' : ''}Trocar {me.method === 'badge' ? 'PIN' : 'senha'}
+            </button>
+          </span>
+          <button type="button" className="btn-icon" title="Sair" aria-label="Sair" onClick={() => void logout()}><Icon name="arrowLeft" size={16} /></button>
+        </div>
       </aside>
       <div className="scrim" onClick={() => setMenuOpen(false)} />
 
@@ -118,34 +157,26 @@ function Shell() {
         <header className="topbar">
           <button type="button" className="btn-icon menu-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="Abrir menu"><Icon name="menu" size={20} /></button>
           <div className="topbar-brand"><Brand /></div>
-          <GlobalSearch />
-          <Link to="/ordens/nova" className="btn btn-primary topbar-cta"><Icon name="plus" size={16} /> <span>Nova OP</span></Link>
+          {can('orders.read') && <GlobalSearch />}
+          {newOrder && <Link to="/ordens/nova" className="btn btn-primary topbar-cta"><Icon name="plus" size={16} /> <span>Nova OP</span></Link>}
         </header>
         <main className="content">
           <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/ordens" element={<Orders />} />
-            <Route path="/ordens/nova" element={<OrderNew />} />
-            <Route path="/ordens/:id" element={<OrderDetail />} />
-            <Route path="/roteiros" element={<Items />} />
-            <Route path="/roteiros/:id" element={<ItemEdit />} />
-            <Route path="/almoxarifado" element={<Picking />} />
-            <Route path="/estoque" element={<Stock />} />
-            <Route path="/producao" element={<Production />} />
-            <Route path="/sequencias" element={<Sequences />} />
-            <Route path="/historico" element={<History />} />
-            <Route path="/meu-posto" element={<MyStation />} />
-            <Route path="/cadastros" element={<Registry />} />
-            <Route path="*" element={<p className="empty">Página não encontrada.</p>} />
+            {screens.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
+            {!screens.some((s) => s.to === '/') && <Route path="/" element={home ? <Navigate to={home.to} replace /> : <NoAccess />} />}
+            {newOrder && <Route path="/ordens/nova" element={<OrderNew />} />}
+            {can('orders.read') && <Route path="/ordens/:id" element={<OrderDetail />} />}
+            {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}
+            <Route path="*" element={<p className="empty">Página não encontrada ou sem acesso para o seu perfil.</p>} />
           </Routes>
         </main>
       </div>
 
       <nav className="bottom-nav" aria-label="Atalhos">
-        {BOTTOM_NAV.map((item) => (
+        {bottom.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `bottom-link ${isActive ? 'active' : ''}`}>
             <Icon name={item.icon} size={20} />
-            <span>{item.label}</span>
+            <span>{item.short}</span>
           </NavLink>
         ))}
         <button type="button" className="bottom-link" onClick={() => setMenuOpen(true)}>
@@ -157,13 +188,19 @@ function Shell() {
   );
 }
 
+function NoAccess() {
+  return <p className="empty">Seu usuário ainda não tem perfil de acesso. Procure o PPCP, o RH ou a TI.</p>;
+}
+
 applyTheme(readTheme());
 const root = document.getElementById('root');
 if (!root) throw new Error('#root não encontrado');
 createRoot(root).render(
   <StrictMode>
     <BrowserRouter>
-      <Shell />
+      <AuthGate>
+        <Shell />
+      </AuthGate>
       <Toaster />
     </BrowserRouter>
   </StrictMode>,

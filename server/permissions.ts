@@ -1,0 +1,55 @@
+/**
+ * Who can do what. One place for every access rule; routes declare a capability and the
+ * server checks it (hiding menus in the browser is only convenience, never the protection).
+ */
+export const ROLES = ['PPCP', 'RH', 'TI', 'COMERCIAL', 'COMPRAS', 'ENGENHARIA', 'LOGISTICA', 'PRODUCAO'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const ROLE_LABEL: Record<Role, string> = {
+  PPCP: 'PPCP', RH: 'RH', TI: 'TI', COMERCIAL: 'Comercial', COMPRAS: 'Compras',
+  ENGENHARIA: 'Engenharia', LOGISTICA: 'Logística', PRODUCAO: 'Produção',
+};
+
+const ALL: readonly Role[] = ROLES;
+
+export const CAPABILITIES = {
+  /** Cadastro de colaboradores, setores, habilidades, perfis, PIN/senha. */
+  'people.manage': ['PPCP', 'RH', 'TI'],
+  /** Dar notas de habilidade (líderes também, só no próprio setor). */
+  'people.evaluate': ['PPCP', 'RH'],
+  /** Dashboard de colaboradores (líderes também, só o próprio setor). */
+  'people.dashboard': ['PPCP', 'RH', 'TI'],
+  'items.read': ALL,
+  'items.write': ['PPCP', 'COMERCIAL', 'ENGENHARIA'],
+  'orders.read': ['PPCP', 'COMERCIAL', 'LOGISTICA', 'PRODUCAO', 'COMPRAS', 'ENGENHARIA'],
+  'orders.write': ['PPCP'],
+  'orders.export': ['PPCP', 'COMERCIAL'],
+  'production.assign': ['PPCP'],
+  'production.report': ['PPCP', 'PRODUCAO'],
+  'production.board': ['PPCP', 'PRODUCAO'],
+  'queues.read': ['PPCP', 'PRODUCAO', 'LOGISTICA'],
+  'picking': ['PPCP', 'LOGISTICA'],
+  'stock.read': ALL,
+  'reports.read': ['PPCP', 'COMERCIAL', 'RH', 'TI'],
+  'resources.write': ['PPCP', 'TI'],
+} as const satisfies Record<string, readonly Role[]>;
+
+export type Capability = keyof typeof CAPABILITIES;
+
+export interface Principal {
+  roles: readonly string[];
+  master: boolean;
+}
+
+/** Master users (the owner) can do everything; everyone else needs one of the capability's roles. */
+export function can(principal: Principal, capability: Capability): boolean {
+  if (principal.master) return true;
+  const allowed: readonly string[] = CAPABILITIES[capability];
+  return principal.roles.some((role) => allowed.includes(role));
+}
+
+export function capabilitiesOf(principal: Principal): Capability[] {
+  return (Object.keys(CAPABILITIES) as Capability[]).filter((capability) => can(principal, capability));
+}
+
+export const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value);

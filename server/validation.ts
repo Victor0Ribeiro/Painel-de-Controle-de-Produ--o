@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { badRequest } from './domain/common.ts';
 import { ITEM_TYPES } from './domain/items.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
+import { ROLES } from './permissions.ts';
 
 const id = z.coerce.number().int().positive();
 const optionalId = id.nullable().optional();
@@ -126,6 +127,60 @@ export const historyQuerySchema = z.object({
   operatorId: id.optional(),
   workstationId: id.optional(),
   q: text(100).optional(),
+});
+
+const email = z.string().trim().email('Informe um e-mail válido').max(200);
+
+export const officeLoginSchema = z.object({
+  email,
+  password: z.string().min(1, 'Informe a senha').max(200),
+});
+
+export const badgeLoginSchema = z.object({
+  registration: text(20).min(1, 'Informe o número do crachá'),
+  pin: z.string().trim().min(1, 'Informe o PIN').max(12),
+});
+
+/** New PIN or password; the rules depend on the login method and are checked in auth.ts. */
+export const changeSecretSchema = z.object({
+  current: z.string().min(1, 'Informe o valor atual').max(200),
+  next: z.string().min(1, 'Informe o novo valor').max(200),
+});
+
+export const personSchema = z.object({
+  registration: text(20).min(1, 'Matrícula/crachá obrigatório').regex(/^[A-Za-z0-9._-]+$/, 'Use só letras, números, ponto, hífen ou sublinhado'),
+  name: text(80).min(1, 'Nome obrigatório'),
+  shift: z.number().int().min(1).max(3).nullable(),
+  processId: id.nullable(),
+  sectorId: id.nullable(),
+  email: z.union([email, z.literal('').transform(() => null), z.null()]),
+  roles: z.array(z.enum(ROLES)).max(ROLES.length),
+  active: z.boolean(),
+});
+
+/** Provisional credentials (PIN for badge login, password for office login). */
+export const provisionalSecretSchema = z.object({
+  pin: z.string().trim().max(12).nullable().optional(),
+  password: z.string().max(200).nullable().optional(),
+});
+
+export const createPersonSchema = personSchema.merge(provisionalSecretSchema);
+
+export const sectorSchema = z.object({
+  name: text(60).min(1, 'Nome do setor obrigatório'),
+  leaderId: id.nullable(),
+});
+
+export const skillSchema = z.object({ name: text(60).min(1, 'Nome da habilidade obrigatório') });
+
+export const scoresSchema = z.object({
+  scores: z.array(z.object({ skillId: id, score: z.number().int().min(0).max(10).nullable() })).max(100),
+});
+
+/** dashv2 workbook sent as base64, keeping the API JSON-only. */
+export const importSchema = z.object({
+  file: z.string().min(1, 'Envie a planilha').max(8_000_000),
+  dryRun: z.boolean().optional(),
 });
 
 export const stockQuerySchema = z.object({

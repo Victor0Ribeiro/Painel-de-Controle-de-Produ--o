@@ -4,10 +4,10 @@ import type { QueueEntry } from '../../../server/domain/queue.ts';
 import { api } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
 import { ReportDialog, type ReportTarget } from '../components/ReportDialog.tsx';
-import { attempt, Avatar, Empty, ErrorBox, OperatorPicker, PageHeader, PriorityBadge, StatusBadge, useLoad } from '../components/ui.tsx';
+import { useAuth } from '../auth.tsx';
+import { attempt, Avatar, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, useLoad } from '../components/ui.tsx';
 import { SHIFT_LABEL, fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
 import { useResources } from '../resources.tsx';
-import { usePersisted } from '../usePersisted.ts';
 import { blockReason } from './Production.tsx';
 
 const REFRESH_MS = 20_000;
@@ -15,8 +15,9 @@ const REFRESH_MS = 20_000;
 /** Phone-first screen for the operator: the current task, big buttons, and what comes next. */
 export default function MyStation() {
   const res = useResources();
-  const [me, setMe] = usePersisted<number[]>('mrp.me', []);
-  const operatorId = me[0];
+  const { me } = useAuth();
+  // The queue shown is always the logged-in person's: badge = operator.
+  const operatorId = me.id;
   const queue = useLoad<QueueEntry[]>(() => (operatorId ? api.get<QueueEntry[]>(`/queues/${operatorId}`) : Promise.resolve([])), `me-${operatorId ?? ''}`);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
 
@@ -39,28 +40,13 @@ export default function MyStation() {
     itemCode: e.item_code, itemDescription: e.item_description, quantity: e.quantity, unit: e.unit,
   });
 
-  if (!operator) {
-    return (
-      <>
-        <PageHeader title="Meu posto" subtitle="Escolha quem você é para ver sua fila de trabalho." />
-        <ErrorBox error={res.error} />
-        <div className="card station-login">
-          <Icon name="user" size={36} />
-          <h2>Quem está trabalhando?</h2>
-          <p className="muted">Este aparelho vai lembrar da sua escolha.</p>
-          <OperatorPicker single operators={res.operators} value={me} onChange={setMe} placeholder="Toque para escolher seu nome" />
-        </div>
-      </>
-    );
-  }
-
   return (
     <>
       <PageHeader
         title="Meu posto"
-        subtitle={<span className="row" style={{ gap: 8 }}><Avatar name={operator.name} /> {operator.name} · matrícula {operator.registration} · {SHIFT_LABEL(operator.shift)}</span>}
-        actions={<button type="button" className="btn btn-ghost" onClick={() => setMe([])}><Icon name="transfer" size={16} /> Trocar pessoa</button>}
+        subtitle={<span className="row" style={{ gap: 8 }}><Avatar name={me.name} /> {me.name} · crachá {me.registration}{operator?.shift ? ` · ${SHIFT_LABEL(operator.shift)}` : ''}</span>}
       />
+      <ErrorBox error={res.error} />
       <ErrorBox error={queue.error} />
       {queue.data && entries.length === 0 && <div className="card"><Empty icon="check">Nenhuma tarefa na sua fila. Bom descanso!</Empty></div>}
 

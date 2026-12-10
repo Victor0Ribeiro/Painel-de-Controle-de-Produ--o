@@ -30,7 +30,8 @@ export const WORKSTATION_KIND_LABEL: Record<string, string> = {
   POSTO: 'Posto',
 };
 
-export const SHIFT_LABEL = (shift: number): string => `${shift}º turno`;
+/** Office staff have no shift (null or 0). */
+export const SHIFT_LABEL = (shift: number | null): string => (shift ? `${shift}º turno` : 'Sem turno');
 
 const numberFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
 export const fmtQty = (value: number | null | undefined): string => (value == null ? '—' : numberFormat.format(value));

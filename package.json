@@ -5,10 +5,13 @@
   "type": "module",
   "description": "Plataforma de chão de fábrica: roteiros, ordens de produção, separação, sequenciamento por operador.",
   "scripts": {
-    "dev": "concurrently -n api,web -c blue,green \"node --watch server/index.ts\" \"vite\"",
+    "dev": "concurrently -n api,web -c blue,green \"node --env-file-if-exists=.env --watch server/index.ts\" \"vite\"",
     "build": "vite build",
-    "start": "node server/index.ts",
-    "seed": "node server/seed.ts --reset",
+    "build:vercel": "node scripts/build-vercel.mjs",
+    "start": "node --env-file-if-exists=.env server/index.ts",
+    "db:migrate": "node --env-file-if-exists=.env server/migrate.ts",
+    "db:seed": "node --env-file-if-exists=.env server/seed.ts",
+    "admin:create": "node --env-file-if-exists=.env server/admin.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit"
@@ -16,12 +19,15 @@
   "dependencies": {
     "exceljs": "^4.4.0",
     "express": "^5.1.0",
+    "postgres": "^3.4.9",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
+    "@electric-sql/pglite-socket": "^0.3.0",
     "@types/express": "^5.0.2",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.0",
@@ -30,6 +36,7 @@
     "@vitejs/plugin-react": "^4.5.0",
     "@vitest/coverage-v8": "^3.2.0",
     "concurrently": "^9.1.2",
+    "esbuild": "^0.28.2",
     "supertest": "^7.1.1",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",

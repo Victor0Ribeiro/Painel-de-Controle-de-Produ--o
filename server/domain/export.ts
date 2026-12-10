@@ -44,9 +44,13 @@ const DATE_TIME = 'dd/mm/yyyy hh:mm';
 const DATE = 'dd/mm/yyyy';
 
 /** Orders to export: explicit ids (in the given order) or everything matching the list filters. */
-export function selectOrders(db: Db, selection: { ids?: number[]; filters?: OrderFilters }): OrderDetail[] {
-  if (selection.ids && selection.ids.length > 0) return selection.ids.slice(0, MAX_EXPORT_ORDERS).map((id) => getOrder(db, id));
-  return listOrders(db, { ...selection.filters, limit: MAX_EXPORT_ORDERS }).map((row) => getOrder(db, row.id));
+export async function selectOrders(db: Db, selection: { ids?: number[]; filters?: OrderFilters }): Promise<OrderDetail[]> {
+  const ids = selection.ids && selection.ids.length > 0
+    ? selection.ids.slice(0, MAX_EXPORT_ORDERS)
+    : (await listOrders(db, { ...selection.filters, limit: MAX_EXPORT_ORDERS })).map((row) => row.id);
+  const orders: OrderDetail[] = [];
+  for (const id of ids) orders.push(await getOrder(db, id));
+  return orders;
 }
 
 /** Excel workbook with three sheets: orders, operations (routing/assignment) and materials. */

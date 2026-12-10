@@ -5,7 +5,8 @@ separação no almoxarifado, linha de produção e sequência de trabalho por pe
 
 ## Como rodar
 
-Requisito: **Node.js 24+** (usa o SQLite nativo do Node — não precisa instalar banco).
+Requisito: **Node.js 24+**. Banco: **Supabase (Postgres)** em produção; sem `DATABASE_URL` o app usa um
+Postgres local embutido (PGlite, em `data/pglite`) — nada para instalar.
 
 ```bash
 npm install
@@ -23,9 +24,28 @@ Desenvolvimento com recarga automática: `npm run dev` → abra http://localhost
 | `npm test` | testes (domínio + API) |
 | `npm run test:coverage` | testes com cobertura |
 | `npm run typecheck` | checagem de tipos |
-| `npm run seed` | **apaga** o banco e recria com os dados de exemplo |
+| `npm run db:migrate` | cria/atualiza as tabelas (schema `mrp`) no banco configurado |
+| `npm run db:seed` | coloca os dados de exemplo **se o banco estiver vazio** |
+| `npm run admin:create` | cria o administrador (`ADMIN_EMAIL`, `ADMIN_PASSWORD` como variáveis de ambiente) |
+| `npm run build:vercel` | gera o pacote de deploy da Vercel em `.vercel/output` |
 
-O banco fica em `data/mrp.db` (para outro local: variável `DB_PATH`; porta: `PORT`).
+Configuração em `.env` (copie de `.env.example`; o `.env` não vai para o git).
+
+## Login
+
+- **Usuário de teste com crachá** — entra só com o número do crachá.
+- **Admin** — e-mail e senha; é quem cria/desativa crachás (menu *Administração → Crachás de teste*).
+- Cada ação (emitir, separar, iniciar, apontar, estornar…) fica registrada com quem estava logado.
+- A senha do admin nunca vai para o código: fica só como *hash* (scrypt) no banco.
+
+## Supabase e Vercel
+
+- As tabelas ficam no schema **`mrp`**, isolado do resto do banco e **fora da API pública** do Supabase
+  (só o servidor do MRP acessa, pela `DATABASE_URL`).
+- Deploy: `vercel.json` roda `npm run build:vercel`, que gera o site estático + uma função `/api` (Express).
+- Variáveis na Vercel: `DATABASE_URL` (Supabase *Transaction pooler*, porta 6543), `SESSION_SECRET`, `APP_TZ`.
+- Antes do primeiro deploy: `npm run db:migrate`, `npm run db:seed` (opcional) e `npm run admin:create`
+  apontando para o Supabase.
 
 ## Telas
 

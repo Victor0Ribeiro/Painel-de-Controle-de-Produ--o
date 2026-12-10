@@ -1,4 +1,7 @@
-import type { Db } from '../db.ts';
+import type { Db, SqlParam } from '../db.ts';
+import { actorLabel, currentActor } from '../context.ts';
+
+export type { SqlParam };
 
 /** Error carrying an HTTP status; the API layer turns it into a JSON response. */
 export class AppError extends Error {
@@ -13,52 +16,66 @@ export const notFound = (what: string): AppError => new AppError(404, `${what} n
 export const badRequest = (message: string): AppError => new AppError(400, message);
 export const conflict = (message: string): AppError => new AppError(409, message);
 
-const pad = (n: number): string => String(n).padStart(2, '0');
+/**
+ * Factory time zone. Servers (Vercel) run in UTC, so timestamps are always produced in this
+ * zone explicitly; Brazil has no daylight saving time since 2019.
+ */
+const APP_TZ = process.env.APP_TZ ?? 'America/Sao_Paulo';
+const stampFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: APP_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
 
-/** Local timestamp "YYYY-MM-DD HH:MM:SS" — sortable and easy to filter by date prefix. */
+/** Local factory timestamp "YYYY-MM-DD HH:MM:SS" — sortable and easy to filter by date prefix. */
 export function nowStamp(date: Date = new Date()): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  const parts = Object.fromEntries(stampFormat.formatToParts(date).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 export function todayStamp(date: Date = new Date()): string {
   return nowStamp(date).slice(0, 10);
 }
 
-/** Runs fn inside a transaction; rolls back on any error. Nested calls join the outer transaction. */
-export function tx<T>(db: Db, fn: () => T): T {
-  if (db.isTransaction) return fn();
-  db.exec('BEGIN');
-  try {
-    const result = fn();
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+/** Runs fn inside a transaction; nested calls join the outer transaction. */
+export function tx<T>(db: Db, fn: (db: Db) => Promise<T>): Promise<T> {
+  return db.tx(fn);
 }
 
-export type SqlParam = string | number | null;
-
-export function all<T>(db: Db, sql: string, ...params: SqlParam[]): T[] {
-  return db.prepare(sql).all(...params) as T[];
+export function all<T>(db: Db, sql: string, ...params: SqlParam[]): Promise<T[]> {
+  return db.query<T>(sql, params);
 }
 
-export function one<T>(db: Db, sql: string, ...params: SqlParam[]): T | undefined {
-  return db.prepare(sql).get(...params) as T | undefined;
+export async function one<T>(db: Db, sql: string, ...params: SqlParam[]): Promise<T | undefined> {
+  return (await db.query<T>(sql, params))[0];
 }
 
-export function run(db: Db, sql: string, ...params: SqlParam[]): number {
-  return Number(db.prepare(sql).run(...params).lastInsertRowid);
+export async function run(db: Db, sql: string, ...params: SqlParam[]): Promise<void> {
+  await db.query(sql, params);
 }
 
-export function logEvent(
+/** INSERT that returns the new row id. */
+export async function insert(db: Db, sql: string, ...params: SqlParam[]): Promise<number> {
+  const [row] = await db.query<{ id: number }>(`${sql} RETURNING id`, params);
+  if (!row) throw new Error('INSERT sem id retornado');
+  return row.id;
+}
+
+/** Records an order event, including the collaborator who was logged in. */
+export async function logEvent(
   db: Db,
   event: { orderId: number; operationId?: number | null; operatorId?: number | null; type: string; message: string },
-): void {
-  run(
+): Promise<void> {
+  const actor = currentActor();
+  await run(
     db,
-    'INSERT INTO order_events (order_id, operation_id, operator_id, type, message, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    `INSERT INTO mrp.order_events (order_id, operation_id, operator_id, type, message, created_at, actor, person_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     event.orderId, event.operationId ?? null, event.operatorId ?? null, event.type, event.message, nowStamp(),
+    actor ? actorLabel(actor) : null, actor?.id ?? null,
   );
+}
+
+/** Locks the order row until the transaction ends, so concurrent reports cannot interleave. */
+export async function lockOrder(db: Db, orderId: number): Promise<void> {
+  await run(db, 'SELECT id FROM mrp.production_orders WHERE id = ? FOR UPDATE', orderId);
 }

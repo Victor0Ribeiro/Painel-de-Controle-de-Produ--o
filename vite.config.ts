@@ -16,6 +16,12 @@ export default defineConfig({
     root: '.',
     include: ['tests/**/*.test.ts'],
     environment: 'node',
-    coverage: { include: ['server/**/*.ts'], exclude: ['server/index.ts', 'server/seed.ts'] },
+    // Each test starts its own in-memory Postgres (PGlite), which takes a moment to boot.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
+    coverage: {
+      include: ['server/**/*.ts'],
+      exclude: ['server/index.ts', 'server/seed.ts', 'server/admin.ts', 'server/vercel.ts', 'server/db-postgres.ts'],
+    },
   },
 });

@@ -336,9 +336,10 @@ export function OperatorPicker({ operators, value, onChange, single, placeholder
     const term = q.trim().toLowerCase();
     const filtered = operators.filter((o) => !term || o.name.toLowerCase().includes(term) || o.registration.includes(term)
       || (o.process_name ?? '').toLowerCase().includes(term));
+    // 0 = no shift, listed last.
     const byShift = new Map<number, Operator[]>();
-    filtered.forEach((o) => byShift.set(o.shift, [...(byShift.get(o.shift) ?? []), o]));
-    return [...byShift.entries()].sort(([a], [b]) => a - b);
+    filtered.forEach((o) => byShift.set(o.shift ?? 0, [...(byShift.get(o.shift ?? 0) ?? []), o]));
+    return [...byShift.entries()].sort(([a], [b]) => (a || 9) - (b || 9));
   }, [operators, q]);
 
   const toggle = (id: number) => {

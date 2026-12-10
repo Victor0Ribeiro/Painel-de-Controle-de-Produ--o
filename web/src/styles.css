@@ -711,3 +711,39 @@ td.check-cell, th.check-cell { width: 36px; padding-right: 0; }
   .print-sheet { margin: 0; padding: 0; box-shadow: none; max-width: none; border-radius: 0; }
   .print-sheet + .print-sheet { break-before: page; }
 }
+
+/* =========================================================
+   Login, splash and signed-in user
+   ========================================================= */
+.splash { min-height: 100vh; display: grid; place-items: center; }
+.splash .brand-mark { width: 44px; height: 44px; animation: pulse 1s ease-in-out infinite alternate; }
+@keyframes pulse { to { opacity: .4; transform: scale(.92); } }
+.login-page {
+  min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+  background: radial-gradient(1200px 600px at 10% -10%, var(--accent-soft), transparent 60%), var(--bg);
+}
+.login-card { width: 100%; max-width: 460px; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--shadow-lg); padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+.login-brand { display: flex; align-items: center; gap: 12px; }
+.login-brand .brand-mark { width: 44px; height: 44px; border-radius: 12px; }
+.login-title { font-size: 1.3rem; }
+.login-title b { font-weight: 800; }
+.login-options { display: grid; gap: 10px; }
+.login-option { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); color: var(--text-2); font: inherit; text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
+.login-option span { display: flex; flex-direction: column; }
+.login-option small { color: var(--muted); font-size: .8rem; }
+.login-option .icon { color: var(--muted); }
+.login-option:hover { border-color: var(--accent-line); }
+.login-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--text); box-shadow: 0 0 0 3px var(--accent-soft); }
+.login-option.active .icon { color: var(--accent); }
+.login-form { display: flex; flex-direction: column; gap: 14px; }
+.login-form .btn { width: 100%; }
+.login-foot { margin: 0; text-align: center; }
+.user-chip { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.user-chip span { display: flex; flex-direction: column; min-width: 0; }
+.user-chip small { color: var(--muted); font-size: .75rem; }
+
+/* Colaboradores, avaliações e conta */
+.link-button { background: none; border: 0; padding: 0; margin-top: 2px; color: var(--accent); font: inherit; font-size: .75rem; cursor: pointer; text-align: left; }
+.link-button:hover { text-decoration: underline; }
+.chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+tr.selected td { background: var(--accent-soft); }
