@@ -3,7 +3,7 @@ import { one, todayStamp, tx } from './domain/common.ts';
 import { pickAll, startOperation } from './domain/execution.ts';
 import { createItem, setItemProcess, type ItemInput } from './domain/items.ts';
 import { createOrder } from './domain/orders.ts';
-import { createPerson, createSector } from './domain/people.ts';
+import { createPerson } from './domain/people.ts';
 import { createWorkstation, getProcessByCode, type WorkstationKind } from './domain/resources.ts';
 import type { Role } from './permissions.ts';
 import { runMigrations } from './migrate.ts';
@@ -54,9 +54,6 @@ const ITEMS: ItemInput[] = [
   { code: '001775', description: 'Caixa de madeira 1600x800', type: 'EMBALAGEM', unit: 'un', stock: 40 },
 ];
 
-/** Sectors include administrative ones; shop-floor people go to Produção or Logística. */
-const SECTORS = ['Produção', 'Logística', 'PPCP', 'Comercial', 'Compras', 'Engenharia', 'Administrativo'];
-
 /** Office examples logging in by badge too (registration, name, sector, roles). */
 const STAFF: Array<[string, string, string, Role[]]> = [
   ['9001', 'Paula', 'PPCP', ['PPCP']],
@@ -79,7 +76,6 @@ async function seedMasterData(db: Db): Promise<{ ws: Map<string, number>; op: Ma
   for (const [name, kind, process] of WORKSTATIONS) {
     ws.set(name, (await createWorkstation(db, { name, kind, processId: await proc(process), active: true })).id);
   }
-  for (const name of SECTORS) await createSector(db, { name, leaderId: null });
   const sectorId = async (name: string): Promise<number | null> =>
     (await one<{ id: number }>(db, 'SELECT id FROM mrp.sectors WHERE name = ?', name))?.id ?? null;
   const secret = { pin: SEED_PIN };

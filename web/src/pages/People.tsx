@@ -124,7 +124,7 @@ function PersonDialog({ form: initial, sectors, onClose, onSaved }: { form: Pers
       <div className="form-grid">
         <Field label="Crachá / matrícula"><input autoFocus className="input mono" value={form.registration} onChange={(e) => set({ registration: e.target.value.toUpperCase() })} /></Field>
         <Field label="Nome"><input className="input" value={form.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-        <Field label="Setor">
+        <Field label="Setor" hint={sectors.length === 0 ? 'Nenhum setor cadastrado: crie na aba Setores' : undefined}>
           <select className="input" value={form.sectorId ?? ''} onChange={(e) => set({ sectorId: e.target.value ? Number(e.target.value) : null })}>
             <option value="">—</option>
             {sectors.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

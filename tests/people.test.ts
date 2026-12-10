@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.ts';
 import { groupScore, ledSector, mean, personAverage, teamScore, type EvalPerson } from '../server/domain/evaluation.ts';
 import { one } from '../server/domain/common.ts';
-import { badgeAgent, masterAgent, operatorId, seededDb, TEST_SECRET } from './helpers.ts';
+import { listSectors } from '../server/domain/people.ts';
+import { badgeAgent, emptyDb, masterAgent, operatorId, seededDb, TEST_SECRET } from './helpers.ts';
 
 const appFor = async () => {
   const db = await seededDb();
@@ -65,6 +66,24 @@ describe('cadastro de colaboradores', () => {
 });
 
 describe('setores, líderes e avaliações', () => {
+  it('um banco novo (sem dados de exemplo) já tem setores para escolher no cadastro', async () => {
+    const db = await emptyDb();
+    const sectors = (await listSectors(db)).map((s) => s.name);
+    expect(sectors).toEqual(expect.arrayContaining(['Produção', 'Logística', 'PPCP', 'Administrativo']));
+  });
+
+  it('a pessoa recebe o setor escolhido no cadastro', async () => {
+    const { db, owner } = await appFor();
+    const compras = await sectorId(db, 'Compras');
+    const caio = await operatorId(db, 'Caio');
+    const person = (await owner.get('/api/people')).body.find((p: { id: number }) => p.id === caio);
+    const saved = await owner.put(`/api/people/${caio}`).send({
+      registration: person.registration, name: person.name, shift: null, processId: null, sectorId: compras,
+      email: null, roles: person.roles, active: true,
+    });
+    expect(saved.body).toMatchObject({ sector_id: compras, sector_name: 'Compras' });
+  });
+
   it('o líder precisa ser do setor e só avalia e vê o próprio setor', async () => {
     const { db, app, owner } = await appFor();
     const producao = await sectorId(db, 'Produção');
