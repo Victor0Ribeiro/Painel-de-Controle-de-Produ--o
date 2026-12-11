@@ -769,3 +769,5 @@ tr.selected td { background: var(--accent-soft); }
 .label-sheet .big { font-size: 22px; font-weight: 800; }
 @media print { .label-sheet { border: none; margin: 0; } }
 .plain-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.badge-parcial { background: var(--warn-soft); color: var(--warn); }
+.badge-recebida { background: var(--ok-soft); color: var(--ok); }

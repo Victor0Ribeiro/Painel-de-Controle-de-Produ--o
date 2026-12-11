@@ -21,6 +21,9 @@ import People from './pages/People.tsx';
 import Picking from './pages/Picking.tsx';
 import OrderLabel from './pages/OrderLabel.tsx';
 import Quality from './pages/Quality.tsx';
+import Purchasing from './pages/Purchasing.tsx';
+import Shipping from './pages/Shipping.tsx';
+import Suppliers from './pages/Suppliers.tsx';
 import Replacements from './pages/Replacements.tsx';
 import Report, { ScanQr } from './pages/Report.tsx';
 import Customers from './pages/Customers.tsx';
@@ -51,6 +54,14 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
     screens: [
       { to: '/pedidos', label: 'Pedidos de venda', short: 'Pedidos', icon: 'sheet', access: 'sales.read', element: <SalesOrders /> },
       { to: '/clientes', label: 'Clientes', icon: 'users', access: 'sales.read', element: <Customers /> },
+      { to: '/expedicao', label: 'Expedição', icon: 'transfer', access: 'shipping.read', element: <Shipping /> },
+    ],
+  },
+  {
+    title: 'Compras',
+    screens: [
+      { to: '/compras', label: 'Compras', icon: 'package', access: 'purchases.read', element: <Purchasing /> },
+      { to: '/fornecedores', label: 'Fornecedores', icon: 'users', access: 'purchases.read', element: <Suppliers /> },
     ],
   },
   {

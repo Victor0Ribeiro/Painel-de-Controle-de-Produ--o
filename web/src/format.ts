@@ -13,6 +13,9 @@ export const SALES_STATUS_LABEL: Record<string, string> = {
   REPROVADA: 'Reprovada',
   CANCELADA: 'Cancelada',
   EXPEDIDA: 'Expedida',
+  ABERTA: 'Aberta',
+  PARCIAL: 'Recebida em parte',
+  RECEBIDA: 'Recebida',
 };
 
 export const ORIGIN_LABEL: Record<string, string> = {
