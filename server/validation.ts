@@ -48,6 +48,8 @@ export const salesOrderSchema = z.object({
   })).min(1, 'Inclua pelo menos um item no pedido').max(200),
 });
 
+export const rejectSchema = z.object({ reason: text(500).min(1, 'Informe o motivo da reprovação') });
+
 export const salesStatusQuery = z.enum(SALES_STATUSES).optional();
 
 export const uploadRequestSchema = z.object({

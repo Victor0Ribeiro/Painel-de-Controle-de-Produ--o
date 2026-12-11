@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import type { Customer, SalesOrder } from '../../../server/domain/sales.ts';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import type { ApprovalLine, Customer, SalesOrder } from '../../../server/domain/sales.ts';
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { Icon } from '../components/icons.tsx';
@@ -32,13 +32,16 @@ export default function SalesOrderEdit() {
   const order = useLoad(() => (id ? api.get<SalesOrder>(`/sales-orders/${id}`) : Promise.resolve(undefined)), `sales-order-${id ?? 'new'}`);
   const customers = useLoad(() => api.get<Customer[]>('/customers'), 'customers');
   const [draft, setDraft] = useState<Draft>(newDraft);
-  const [confirm, setConfirm] = useState<'send' | 'cancel' | null>(null);
+  const [confirm, setConfirm] = useState<'send' | 'cancel' | 'approve' | 'reject' | null>(null);
+  const [reason, setReason] = useState('');
+  const canApprove = can('sales.approve') && order.data?.status === 'ENVIADA';
+  const plan = useLoad(() => (canApprove ? api.get<ApprovalLine[]>(`/sales-orders/${id}/approval`) : Promise.resolve([])), `approval-${id}-${canApprove}`);
 
   useEffect(() => { if (order.data) setDraft(toDraft(order.data)); }, [order.data]);
 
   const status = order.data?.status ?? 'RASCUNHO';
   const editable = can('sales.write') && status === 'RASCUNHO';
-  const cancellable = can('sales.write') && (status === 'RASCUNHO' || status === 'ENVIADA');
+  const cancellable = (can('sales.write') && (status === 'RASCUNHO' || status === 'ENVIADA')) || (can('sales.approve') && status === 'APROVADA');
   const validLines = draft.lines.length > 0 && draft.lines.every((l) => Number(l.quantity.replace(',', '.')) > 0);
   const ready = draft.customerId !== null && !!draft.dueDate && validLines;
 
@@ -65,6 +68,13 @@ export default function SalesOrderEdit() {
     if (done) order.setData(done);
   };
 
+  const decide = async (action: 'approve' | 'reject') => {
+    const body = action === 'reject' ? { reason } : {};
+    const done = await attempt(() => api.post<SalesOrder>(`/sales-orders/${id}/${action}`, body), action === 'approve' ? 'Pedido aprovado' : 'Pedido reprovado');
+    setConfirm(null);
+    if (done) order.setData(done);
+  };
+
   const setLine = (index: number, quantity: string) =>
     setDraft({ ...draft, lines: draft.lines.map((l, i) => (i === index ? { ...l, quantity } : l)) });
   const removeLine = (index: number) => setDraft({ ...draft, lines: draft.lines.filter((_, i) => i !== index) });
@@ -73,6 +83,7 @@ export default function SalesOrderEdit() {
     setDraft({ ...draft, lines: [...draft.lines, { itemId: item.id, code: item.code, description: item.description, unit: item.unit, quantity: '1' }] });
   };
 
+  const showProgress = status === 'APROVADA' || status === 'EXPEDIDA';
   const activeCustomers = (customers.data ?? []).filter((c) => c.active || c.id === draft.customerId);
   const title = isNew ? 'Novo pedido de venda' : order.data?.number ?? 'Pedido de venda';
 
@@ -92,6 +103,60 @@ export default function SalesOrderEdit() {
       />
       <ErrorBox error={order.error ?? customers.error} />
       <Loading show={!isNew && !order.data && !order.error} />
+
+      {order.data?.status === 'REPROVADA' && (
+        <div className="error-box" role="alert">
+          <strong>Reprovado pelo PPCP{order.data.decided_by_name ? ` (${order.data.decided_by_name})` : ''}:</strong> {order.data.rejection_reason}
+        </div>
+      )}
+
+      {canApprove && plan.data && (
+        <section className="card">
+          <div className="card-head">
+            <h2>Aprovação do PPCP</h2>
+            <div className="page-actions">
+              <button type="button" className="btn btn-danger" onClick={() => setConfirm('reject')}>Reprovar</button>
+              <button type="button" className="btn btn-primary" onClick={() => setConfirm('approve')}>Aprovar e emitir OPs</button>
+            </div>
+          </div>
+          <p className="muted">O que tem livre no estoque fica reservado para este pedido; o resto vira OP (com as OPs filhas dos componentes), com o prazo do pedido.</p>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Produto</th><th className="num">Pedido</th><th className="num">Livre no estoque</th><th className="num">Reservar</th><th className="num">Produzir</th></tr></thead>
+              <tbody>
+                {plan.data.map((l) => (
+                  <tr key={l.line_id}>
+                    <td><span className="mono strong">{l.item_code}</span> {l.item_description}</td>
+                    <td className="num">{fmtQty(l.quantity)} {l.unit}</td>
+                    <td className="num">{fmtQty(l.available)}</td>
+                    <td className="num">{fmtQty(l.reserve)}</td>
+                    <td className="num strong">{l.produce > 0 ? fmtQty(l.produce) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {order.data && order.data.orders.length > 0 && (
+        <section className="card">
+          <div className="card-head"><h2>Ordens de produção do pedido</h2></div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>OP</th><th>Item</th><th className="num">Qtd.</th><th>Situação</th></tr></thead>
+              <tbody>
+                {order.data.orders.map((o) => (
+                  <tr key={o.id}>
+                    <td className="mono strong"><Link to={`/ordens/${o.id}`}>{o.number}</Link>{o.parent_order_id ? <span className="muted"> (filha)</span> : null}{o.origin === 'OR' ? <span className="badge badge-wait no-dot"> reposição</span> : null}</td>
+                    <td className="mono">{o.item_code}</td><td className="num">{fmtQty(o.quantity)}</td><td><StatusBadge status={o.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {(isNew || order.data) && (
         <>
@@ -124,7 +189,7 @@ export default function SalesOrderEdit() {
             {draft.lines.length === 0 ? <p className="muted">Nenhum produto no pedido ainda.</p> : (
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>#</th><th>Código</th><th>Descrição</th><th className="num">Quantidade</th><th>Un.</th>{editable && <th />}</tr></thead>
+                  <thead><tr><th>#</th><th>Código</th><th>Descrição</th><th className="num">Quantidade</th><th>Un.</th>{showProgress && <><th className="num">Reservado do estoque</th><th className="num">Expedido</th></>}{editable && <th />}</tr></thead>
                   <tbody>
                     {draft.lines.map((l, i) => (
                       <tr key={l.itemId}>
@@ -135,6 +200,7 @@ export default function SalesOrderEdit() {
                             : fmtQty(Number(l.quantity))}
                         </td>
                         <td>{l.unit}</td>
+                        {showProgress && <><td className="num">{fmtQty(order.data?.items[i]?.reserved_qty ?? 0)}</td><td className="num">{fmtQty(order.data?.items[i]?.shipped_qty ?? 0)}</td></>}
                         {editable && <td><button type="button" className="btn-icon" title="Remover" aria-label={`Remover ${l.code}`} onClick={() => removeLine(i)}><Icon name="trash" size={16} /></button></td>}
                       </tr>
                     ))}
@@ -151,9 +217,19 @@ export default function SalesOrderEdit() {
           <p>Depois de enviado, o pedido não pode mais ser alterado — só cancelado. O PPCP vai analisar estoque e programar a produção.</p>
         </ConfirmDialog>
       )}
+      {confirm === 'approve' && (
+        <ConfirmDialog title={`Aprovar ${order.data?.number ?? ''}?`} confirmLabel="Aprovar e emitir OPs" tone="ok" onConfirm={() => decide('approve')} onClose={() => setConfirm(null)}>
+          <p>Reserva o estoque livre para este pedido e emite as OPs do que falta.</p>
+        </ConfirmDialog>
+      )}
+      {confirm === 'reject' && (
+        <ConfirmDialog title={`Reprovar ${order.data?.number ?? ''}?`} confirmLabel="Reprovar" tone="danger" disabled={!reason.trim()} onConfirm={() => decide('reject')} onClose={() => setConfirm(null)}>
+          <Field label="Motivo (o Comercial vai ver)"><textarea autoFocus className="input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        </ConfirmDialog>
+      )}
       {confirm === 'cancel' && (
         <ConfirmDialog title={`Cancelar ${order.data?.number ?? 'pedido'}?`} confirmLabel="Cancelar pedido" tone="danger" onConfirm={cancel} onClose={() => setConfirm(null)}>
-          <p>O pedido fica registrado como cancelado e não pode ser reaberto.</p>
+          <p>O pedido fica registrado como cancelado e não pode ser reaberto.{status === 'APROVADA' ? ' As OPs dele também serão canceladas (só é possível se nenhuma começou).' : ''}</p>
         </ConfirmDialog>
       )}
     </>

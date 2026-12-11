@@ -1,5 +1,7 @@
 import express, { type Request } from 'express';
-import { requirePermission } from './auth.ts';
+import { currentUser, requirePermission } from './auth.ts';
+import { AppError } from './domain/common.ts';
+import { can } from './permissions.ts';
 import type { Db } from './db.ts';
 import * as sales from './domain/sales.ts';
 import * as v from './validation.ts';
@@ -32,7 +34,20 @@ export function salesRoutes(db: Db): express.Router {
     res.json(await sales.updateSalesOrder(db, paramId(req), v.parse(v.salesOrderSchema, req.body)));
   });
   r.post('/sales-orders/:id/send', write, async (req, res) => { res.json(await sales.sendSalesOrder(db, paramId(req))); });
-  r.post('/sales-orders/:id/cancel', write, async (req, res) => { res.json(await sales.cancelSalesOrder(db, paramId(req))); });
+  const approve = requirePermission('sales.approve');
+  r.get('/sales-orders/:id/approval', approve, async (req, res) => { res.json(await sales.approvalPlan(db, paramId(req))); });
+  r.post('/sales-orders/:id/approve', approve, async (req, res) => { res.json(await sales.approveSalesOrder(db, paramId(req))); });
+  r.post('/sales-orders/:id/reject', approve, async (req, res) => {
+    res.json(await sales.rejectSalesOrder(db, paramId(req), v.parse(v.rejectSchema, req.body).reason));
+  });
+  r.post('/sales-orders/:id/cancel', write, async (req, res) => {
+    const id = paramId(req);
+    // Cancelling an approved order also cancels its production orders: PPCP only.
+    if ((await sales.getSalesOrder(db, id)).status === 'APROVADA' && !can(currentUser(res), 'sales.approve')) {
+      throw new AppError(403, 'Pedido aprovado só pode ser cancelado pelo PPCP, porque cancela as OPs dele.');
+    }
+    res.json(await sales.cancelSalesOrder(db, id));
+  });
 
   return r;
 }

@@ -17,8 +17,10 @@ export interface StockRow {
   active: number;
   /** In the warehouse now (picking already took material out). */
   stock: number;
-  /** Committed to open orders but not picked yet. */
+  /** Committed to open orders but not picked yet, plus finished goods held for approved sales orders. */
   reserved: number;
+  /** Part of `reserved` held for approved sales orders (OV). */
+  sales_reserved: number;
   /** Picked for open orders: left the warehouse, still in the plant. */
   picked: number;
   /** stock − reserved; negative means shortage. */
@@ -62,16 +64,31 @@ type RawRow = Omit<StockRow, 'available' | 'total'>;
 const withTotals = (row: RawRow): StockRow => ({
   ...row,
   reserved: round(row.reserved),
+  sales_reserved: round(row.sales_reserved),
   picked: round(row.picked),
   available: round(row.stock - row.reserved),
   total: round(row.stock + row.picked),
 });
 
+/**
+ * Finished goods held for a line of an approved sales order: what was reserved at approval plus what its
+ * orders already produced, capped at the line quantity, minus what was already shipped.
+ */
+export const SALES_COMMITTED = `
+  SELECT l.id AS line_id, l.item_id,
+         GREATEST(LEAST(l.quantity, l.reserved_qty + COALESCE((
+           SELECT SUM(COALESCE(po.produced_qty, po.quantity)) FROM mrp.production_orders po
+           WHERE po.sales_order_line_id = l.id AND po.status = 'CONCLUIDA'), 0)) - l.shipped_qty, 0) AS committed
+  FROM mrp.sales_order_lines l JOIN mrp.sales_orders s ON s.id = l.sales_order_id
+  WHERE s.status = 'APROVADA'`;
+
 const STOCK_SELECT = `
   SELECT i.id, i.code, i.description, i.type, i.unit, i.active, i.stock,
          COALESCE((SELECT SUM(GREATEST(m.qty_required - m.qty_picked, 0)) FROM mrp.order_materials m
                    JOIN mrp.production_orders o ON o.id = m.order_id
-                   WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0) AS reserved,
+                   WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0)
+         + COALESCE((SELECT SUM(c.committed) FROM (${SALES_COMMITTED}) c WHERE c.item_id = i.id), 0) AS reserved,
+         COALESCE((SELECT SUM(c.committed) FROM (${SALES_COMMITTED}) c WHERE c.item_id = i.id), 0) AS sales_reserved,
          COALESCE((SELECT SUM(m.qty_picked) FROM mrp.order_materials m
                    JOIN mrp.production_orders o ON o.id = m.order_id
                    WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0) AS picked,

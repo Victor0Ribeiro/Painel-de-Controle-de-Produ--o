@@ -1,6 +1,8 @@
 import type { Db } from '../db.ts';
 import { currentActor } from '../context.ts';
 import { all, badRequest, conflict, insert, notFound, nowStamp, one, run, todayStamp, tx } from './common.ts';
+import { cancelOrder, createOrder } from './orders.ts';
+import { getItemStock } from './stock.ts';
 
 /* ---------- customers ---------- */
 
@@ -68,7 +70,7 @@ export async function updateCustomer(db: Db, id: number, input: CustomerInput): 
 
 /* ---------- sales orders (OV) ---------- */
 
-export const SALES_STATUSES = ['RASCUNHO', 'ENVIADA', 'APROVADA', 'REPROVADA', 'CANCELADA'] as const;
+export const SALES_STATUSES = ['RASCUNHO', 'ENVIADA', 'APROVADA', 'REPROVADA', 'CANCELADA', 'EXPEDIDA'] as const;
 export type SalesStatus = (typeof SALES_STATUSES)[number];
 
 /** Only finished goods are sold. */
@@ -95,13 +97,30 @@ export interface SalesOrderLine {
   item_description: string;
   unit: string;
   quantity: number;
+  reserved_qty: number;
+  shipped_qty: number;
+}
+
+export interface SalesLinkedOrder {
+  id: number;
+  number: string;
+  item_code: string;
+  quantity: number;
+  status: string;
+  origin: string;
+  parent_order_id: number | null;
 }
 
 export interface SalesOrder extends SalesOrderSummary {
   notes: string | null;
   sent_at: string | null;
   cancelled_at: string | null;
+  decided_at: string | null;
+  decided_by_name: string | null;
+  rejection_reason: string | null;
   items: SalesOrderLine[];
+  /** Production orders issued for this sales order (all levels). */
+  orders: SalesLinkedOrder[];
 }
 
 export interface SalesOrderInput {
@@ -115,10 +134,12 @@ export interface SalesOrderInput {
 const ORDER_SELECT = `
   SELECT s.id, s.number, s.customer_id, c.name AS customer_name, s.customer_ref, s.due_date, s.status,
          s.created_at, p.name AS created_by_name, s.notes, s.sent_at, s.cancelled_at,
+         s.decided_at, d.name AS decided_by_name, s.rejection_reason,
          (SELECT COUNT(*) FROM mrp.sales_order_lines l WHERE l.sales_order_id = s.id) AS lines
   FROM mrp.sales_orders s
   JOIN mrp.customers c ON c.id = s.customer_id
-  LEFT JOIN mrp.operators p ON p.id = s.created_by`;
+  LEFT JOIN mrp.operators p ON p.id = s.created_by
+  LEFT JOIN mrp.operators d ON d.id = s.decided_by`;
 
 export function listSalesOrders(db: Db, status?: SalesStatus): Promise<SalesOrderSummary[]> {
   return status
@@ -127,16 +148,24 @@ export function listSalesOrders(db: Db, status?: SalesStatus): Promise<SalesOrde
 }
 
 export async function getSalesOrder(db: Db, id: number): Promise<SalesOrder> {
-  const order = await one<Omit<SalesOrder, 'items'>>(db, `${ORDER_SELECT} WHERE s.id = ?`, id);
+  const order = await one<Omit<SalesOrder, 'items' | 'orders'>>(db, `${ORDER_SELECT} WHERE s.id = ?`, id);
   if (!order) throw notFound('Pedido de venda');
   const items = await all<SalesOrderLine>(
     db,
-    `SELECT l.id, l.seq, l.item_id, i.code AS item_code, i.description AS item_description, i.unit, l.quantity
+    `SELECT l.id, l.seq, l.item_id, i.code AS item_code, i.description AS item_description, i.unit, l.quantity,
+            l.reserved_qty, l.shipped_qty
      FROM mrp.sales_order_lines l JOIN mrp.items i ON i.id = l.item_id
      WHERE l.sales_order_id = ? ORDER BY l.seq`,
     id,
   );
-  return { ...order, items };
+  const orders = await all<SalesLinkedOrder>(
+    db,
+    `SELECT o.id, o.number, i.code AS item_code, o.quantity, o.status, o.origin, o.parent_order_id
+     FROM mrp.production_orders o JOIN mrp.items i ON i.id = o.item_id
+     WHERE o.sales_order_id = ? ORDER BY o.id`,
+    id,
+  );
+  return { ...order, items, orders };
 }
 
 /** Continuous numbering OV-000001, never restarted. */
@@ -232,10 +261,96 @@ export function sendSalesOrder(db: Db, id: number): Promise<SalesOrder> {
 export function cancelSalesOrder(db: Db, id: number): Promise<SalesOrder> {
   return tx(db, async (t) => {
     const current = await lockSalesOrder(t, id);
-    if (current.status !== 'RASCUNHO' && current.status !== 'ENVIADA') {
+    if (!['RASCUNHO', 'ENVIADA', 'APROVADA'].includes(current.status)) {
       throw conflict(`O pedido ${current.number} está ${current.status.toLowerCase()} e não pode ser cancelado.`);
     }
+    if (current.status === 'APROVADA') await cancelLinkedOrders(t, id, current.number);
     await run(t, "UPDATE mrp.sales_orders SET status = 'CANCELADA', cancelled_at = ? WHERE id = ?", nowStamp(), id);
     return getSalesOrder(t, id);
   });
+}
+
+/* ---------- approval by PPCP (phase 2b-2) ---------- */
+
+export interface ApprovalLine {
+  line_id: number;
+  item_id: number;
+  item_code: string;
+  item_description: string;
+  unit: string;
+  quantity: number;
+  /** Free stock of the product right now (stock − everything already reserved). */
+  available: number;
+  /** Taken from stock for this order on approval. */
+  reserve: number;
+  /** Production orders will be issued for this. */
+  produce: number;
+}
+
+const roundQty = (value: number): number => Math.round(value * 10000) / 10000;
+
+/** What approving would do: per line, how much comes from stock and how much must be produced. */
+export async function approvalPlan(db: Db, id: number): Promise<ApprovalLine[]> {
+  const order = await getSalesOrder(db, id);
+  const plan: ApprovalLine[] = [];
+  for (const line of order.items) {
+    const stock = await getItemStock(db, line.item_id);
+    const available = roundQty(stock.available);
+    const reserve = roundQty(Math.min(Math.max(available, 0), line.quantity));
+    plan.push({
+      line_id: line.id, item_id: line.item_id, item_code: line.item_code, item_description: line.item_description,
+      unit: line.unit, quantity: line.quantity, available, reserve, produce: roundQty(line.quantity - reserve),
+    });
+  }
+  return plan;
+}
+
+/** PPCP approves: reserves what is in stock and issues production orders (with sub-orders) for the rest. */
+export function approveSalesOrder(db: Db, id: number): Promise<SalesOrder> {
+  return tx(db, async (t) => {
+    const current = await lockSalesOrder(t, id);
+    if (current.status !== 'ENVIADA') throw conflict(`Só pedido aguardando o PPCP pode ser aprovado (${current.number} está ${current.status.toLowerCase()}).`);
+    const order = await getSalesOrder(t, id);
+    const plan = await approvalPlan(t, id);
+    for (const line of plan) {
+      await run(t, 'UPDATE mrp.sales_order_lines SET reserved_qty = ? WHERE id = ?', line.reserve, line.line_id);
+      if (line.produce <= 0) continue;
+      await createOrder(t, {
+        itemId: line.item_id, quantity: line.produce, dueDate: order.due_date, priority: 2,
+        notes: `${order.number} · ${order.customer_name}`, generateChildren: true,
+        origin: 'OV', salesOrderId: id, salesOrderLineId: line.line_id,
+      });
+    }
+    await run(t, "UPDATE mrp.sales_orders SET status = 'APROVADA', decided_by = ?, decided_at = ? WHERE id = ?", currentActor()?.id ?? null, nowStamp(), id);
+    return getSalesOrder(t, id);
+  });
+}
+
+export function rejectSalesOrder(db: Db, id: number, reason: string): Promise<SalesOrder> {
+  return tx(db, async (t) => {
+    const current = await lockSalesOrder(t, id);
+    if (current.status !== 'ENVIADA') throw conflict(`Só pedido aguardando o PPCP pode ser reprovado (${current.number} está ${current.status.toLowerCase()}).`);
+    if (!reason.trim()) throw badRequest('Informe o motivo da reprovação para o Comercial.');
+    await run(
+      t, "UPDATE mrp.sales_orders SET status = 'REPROVADA', decided_by = ?, decided_at = ?, rejection_reason = ? WHERE id = ?",
+      currentActor()?.id ?? null, nowStamp(), reason.trim(), id,
+    );
+    return getSalesOrder(t, id);
+  });
+}
+
+/** Cancelling an approved order is only possible while none of its production orders has started. */
+async function cancelLinkedOrders(db: Db, salesOrderId: number, number: string): Promise<void> {
+  const linked = await all<{ id: number; number: string; status: string; parent_order_id: number | null; started: number }>(
+    db,
+    `SELECT o.id, o.number, o.status, o.parent_order_id,
+            (SELECT COUNT(*) FROM mrp.order_operations x WHERE x.order_id = o.id AND x.status <> 'PENDENTE') AS started
+     FROM mrp.production_orders o WHERE o.sales_order_id = ? AND o.status <> 'CANCELADA'`,
+    salesOrderId,
+  );
+  const busy = linked.find((o) => o.status !== 'ABERTA' || Number(o.started) > 0);
+  if (busy) throw conflict(`A ${busy.number} do pedido ${number} já começou; cancele ou conclua a produção antes.`);
+  for (const order of linked.filter((o) => o.parent_order_id === null)) {
+    await cancelOrder(db, order.id, `pedido ${number} cancelado`);
+  }
 }

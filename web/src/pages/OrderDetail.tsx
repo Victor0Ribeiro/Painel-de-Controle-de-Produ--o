@@ -9,7 +9,7 @@ import {
   attempt, ConfirmDialog, Drawer, Empty, ErrorBox, Field, GateNotice, Loading, Modal, OperatorPicker, PageHeader, PriorityBadge,
   Progress, StatusBadge, useLoad,
 } from '../components/ui.tsx';
-import { fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
+import { fmtDate, fmtDateTime, fmtQty, isLate, ORIGIN_LABEL } from '../format.ts';
 import { useResources, WorkstationSelect } from '../resources.tsx';
 
 type Tab = 'etapas' | 'materiais' | 'historico' | 'filhas';
@@ -61,6 +61,9 @@ export default function OrderDetail() {
         <div className="facts">
           <div><div className="fact-label"><Icon name="layers" size={14} /> Quantidade</div><div className="fact-value">{fmtQty(order.quantity)} {order.unit}</div></div>
           <div><div className="fact-label"><Icon name="calendar" size={14} /> Entrega</div><div className={`fact-value ${late ? 'danger' : ''}`}>{fmtDate(order.due_date)}{late && ' · atrasada'}</div></div>
+          <div><div className="fact-label"><Icon name="sheet" size={14} /> Origem</div><div className="fact-value">{order.sales_order_id
+            ? <Link to={`/pedidos/${order.sales_order_id}`}>{order.sales_order_number}</Link>
+            : ORIGIN_LABEL[order.origin] ?? order.origin}{order.customer_name ? <span className="muted"> · {order.customer_name}</span> : null}</div></div>
           <div><div className="fact-label"><Icon name="clock" size={14} /> Emitida</div><div className="fact-value">{fmtDateTime(order.created_at)}</div></div>
           <div><div className="fact-label"><Icon name="check" size={14} /> Progresso</div><div style={{ marginTop: 6 }}><Progress done={order.ops_done} total={order.ops_total} /></div></div>
           {order.storage_location && <div><div className="fact-label"><Icon name="pin" size={14} /> Endereço</div><div className="fact-value mono">{order.storage_location}</div></div>}

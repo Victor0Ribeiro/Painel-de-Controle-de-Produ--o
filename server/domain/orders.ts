@@ -34,6 +34,9 @@ export interface PlannedMaterial {
   step_process_name: string | null;
 }
 
+export const ORDER_ORIGINS = ['OV', 'OE', 'OR', 'OS'] as const;
+export type OrderOrigin = (typeof ORDER_ORIGINS)[number];
+
 export interface OrderPreview {
   item: Item;
   quantity: number;
@@ -49,6 +52,11 @@ export interface CreateOrderInput {
   priority?: number;
   notes?: string | null;
   generateChildren?: boolean;
+  /** Source document: OV (sale), OE (stock, manual), OR (scrap replacement), OS (safety stock). Default OE. */
+  origin?: OrderOrigin;
+  salesOrderId?: number | null;
+  /** Sales order line this order fulfils (top-level order only). */
+  salesOrderLineId?: number | null;
   /** Assignments aligned by index with the planned operations of the top-level order. */
   operations?: AssignmentInput[];
 }
@@ -138,6 +146,10 @@ export interface OrderRow {
   notes: string | null;
   parent_order_id: number | null;
   parent_number: string | null;
+  origin: OrderOrigin;
+  sales_order_id: number | null;
+  sales_order_number: string | null;
+  customer_name: string | null;
   storage_location: string | null;
   created_at: string;
   started_at: string | null;
@@ -257,10 +269,12 @@ async function insertOrder(db: Db, preview: OrderPreview, input: CreateOrderInpu
   const number = await nextOrderNumber(db);
   const orderId = await insert(
     db,
-    `INSERT INTO mrp.production_orders (number, item_id, quantity, status, priority, due_date, notes, parent_order_id, created_at)
-     VALUES (?, ?, ?, 'ABERTA', ?, ?, ?, ?, ?)`,
+    `INSERT INTO mrp.production_orders
+       (number, item_id, quantity, status, priority, due_date, notes, parent_order_id, created_at, origin, sales_order_id, sales_order_line_id)
+     VALUES (?, ?, ?, 'ABERTA', ?, ?, ?, ?, ?, ?, ?, ?)`,
     number, preview.item.id, preview.quantity, input.priority ?? 2, input.dueDate ?? null,
     parentId === null ? (input.notes ?? null) : null, parentId, nowStamp(),
+    input.origin ?? 'OE', input.salesOrderId ?? null, parentId === null ? (input.salesOrderLineId ?? null) : null,
   );
   const operationIds: number[] = [];
   for (const [index, op] of preview.operations.entries()) {
@@ -316,6 +330,7 @@ const ORDER_SELECT = `
   SELECT o.id, o.number, o.item_id, i.code AS item_code, i.description AS item_description, i.unit,
          o.quantity, o.status, o.priority, o.due_date, o.notes, o.parent_order_id, parent.number AS parent_number,
          o.storage_location, o.created_at, o.started_at, o.finished_at,
+         o.origin, o.sales_order_id, so.number AS sales_order_number, cu.name AS customer_name,
          (SELECT COUNT(*) FROM mrp.order_operations x WHERE x.order_id = o.id) AS ops_total,
          (SELECT COUNT(*) FROM mrp.order_operations x WHERE x.order_id = o.id AND x.status = 'CONCLUIDA') AS ops_done,
          (SELECT p.name FROM mrp.order_operations x JOIN mrp.processes p ON p.id = x.process_id
@@ -327,7 +342,9 @@ const ORDER_SELECT = `
          (SELECT COUNT(*) FROM mrp.order_materials m WHERE m.order_id = o.id AND m.qty_picked >= m.qty_required) AS materials_picked
   FROM mrp.production_orders o
   JOIN mrp.items i ON i.id = o.item_id
-  LEFT JOIN mrp.production_orders parent ON parent.id = o.parent_order_id`;
+  LEFT JOIN mrp.production_orders parent ON parent.id = o.parent_order_id
+  LEFT JOIN mrp.sales_orders so ON so.id = o.sales_order_id
+  LEFT JOIN mrp.customers cu ON cu.id = so.customer_id`;
 
 const DATE_COLUMNS = { created: 'o.created_at', finished: 'o.finished_at', due: 'o.due_date' } as const;
 
@@ -335,8 +352,8 @@ export function listOrders(db: Db, filters: OrderFilters = {}): Promise<OrderRow
   const where: string[] = ['1 = 1'];
   const params: Array<string | number> = [];
   if (filters.q) {
-    where.push('(o.number ILIKE ? OR i.code ILIKE ? OR i.description ILIKE ?)');
-    params.push(`%${filters.q}%`, `%${filters.q}%`, `%${filters.q}%`);
+    where.push('(o.number ILIKE ? OR i.code ILIKE ? OR i.description ILIKE ? OR so.number ILIKE ? OR cu.name ILIKE ?)');
+    params.push(...Array<string>(5).fill(`%${filters.q}%`));
   }
   if (filters.status) {
     const statuses = filters.status.split(',').filter((s) => (ORDER_STATUSES as readonly string[]).includes(s));

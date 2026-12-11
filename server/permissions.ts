@@ -29,6 +29,8 @@ export const CAPABILITIES = {
   'sales.read': ['PPCP', 'COMERCIAL', 'LOGISTICA', 'COMPRAS', 'ENGENHARIA'],
   /** Lançar, editar, enviar e cancelar OV; cadastro de clientes. */
   'sales.write': ['PPCP', 'COMERCIAL'],
+  /** Aprovar ou reprovar OV (reserva estoque e emite OPs). */
+  'sales.approve': ['PPCP'],
   'orders.read': ['PPCP', 'COMERCIAL', 'LOGISTICA', 'PRODUCAO', 'COMPRAS', 'ENGENHARIA'],
   'orders.write': ['PPCP'],
   'orders.export': ['PPCP', 'COMERCIAL'],

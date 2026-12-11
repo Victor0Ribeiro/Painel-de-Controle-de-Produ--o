@@ -8,7 +8,7 @@ import { fmtDate, fmtDateTime, SALES_STATUS_LABEL } from '../format.ts';
 
 type Filter = 'TODOS' | SalesStatus;
 
-const FILTERS: Filter[] = ['TODOS', 'RASCUNHO', 'ENVIADA', 'APROVADA', 'REPROVADA', 'CANCELADA'];
+const FILTERS: Filter[] = ['TODOS', 'RASCUNHO', 'ENVIADA', 'APROVADA', 'EXPEDIDA', 'REPROVADA', 'CANCELADA'];
 
 /** Sales orders (OV): Comercial launches them; PPCP approves them in phase 2b-2. */
 export default function SalesOrders() {

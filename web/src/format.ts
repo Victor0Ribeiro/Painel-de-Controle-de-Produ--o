@@ -12,6 +12,11 @@ export const SALES_STATUS_LABEL: Record<string, string> = {
   APROVADA: 'Aprovada',
   REPROVADA: 'Reprovada',
   CANCELADA: 'Cancelada',
+  EXPEDIDA: 'Expedida',
+};
+
+export const ORIGIN_LABEL: Record<string, string> = {
+  OV: 'Pedido de venda', OE: 'Estoque', OR: 'Reposição de refugo', OS: 'Estoque de segurança',
 };
 
 export const OP_STATUS_LABEL: Record<string, string> = {
