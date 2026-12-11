@@ -49,14 +49,15 @@ export interface AssignmentInput {
  * Readiness of an operation `op` (with process `p`): earlier production steps still open and
  * material of the step not yet picked. Separação is never blocked. Shared with the production board.
  */
+// Partial reporting: a step waits only while the previous production step has produced nothing.
 export const GATE_COLUMNS = `
   CASE WHEN p.code = 'SEPARACAO' THEN 0 ELSE
-    (SELECT COUNT(*) FROM mrp.order_operations prev JOIN mrp.processes pp ON pp.id = prev.process_id
-       WHERE prev.order_id = op.order_id AND prev.seq < op.seq AND pp.code <> 'SEPARACAO' AND prev.status <> 'CONCLUIDA') END AS blocking_count,
+    (SELECT COUNT(*) FROM mrp.order_operations prev WHERE prev.id = (SELECT prev.id FROM mrp.order_operations prev JOIN mrp.processes pp ON pp.id = prev.process_id
+       WHERE prev.order_id = op.order_id AND prev.seq < op.seq AND pp.code <> 'SEPARACAO' ORDER BY prev.seq DESC LIMIT 1) AND prev.qty_done <= 0) END AS blocking_count,
   CASE WHEN p.code = 'SEPARACAO' THEN NULL ELSE
     (SELECT pp.name FROM mrp.order_operations prev JOIN mrp.processes pp ON pp.id = prev.process_id
-       WHERE prev.order_id = op.order_id AND prev.seq < op.seq AND pp.code <> 'SEPARACAO' AND prev.status <> 'CONCLUIDA'
-       ORDER BY prev.seq DESC LIMIT 1) END AS waiting_for,
+       WHERE prev.id = (SELECT prev.id FROM mrp.order_operations prev JOIN mrp.processes pp ON pp.id = prev.process_id
+       WHERE prev.order_id = op.order_id AND prev.seq < op.seq AND pp.code <> 'SEPARACAO' ORDER BY prev.seq DESC LIMIT 1) AND prev.qty_done <= 0) END AS waiting_for,
   CASE WHEN p.code = 'SEPARACAO' THEN 0 ELSE
     (SELECT COUNT(*) FROM mrp.order_materials m WHERE m.operation_id = op.id AND m.qty_picked < m.qty_required) END AS materials_pending`;
 

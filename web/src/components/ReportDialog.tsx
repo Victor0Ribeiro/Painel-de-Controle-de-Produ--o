@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { OrderDetail, OrderOperation } from '../../../server/domain/orders.ts';
 import { api } from '../api.ts';
 import { fmtQty } from '../format.ts';
 import { Icon, processIcon } from './icons.tsx';
-import { attempt, ConfirmDialog, Field } from './ui.tsx';
+import { attempt, Field, Modal } from './ui.tsx';
 
 export interface ReportTarget {
   operationId: number;
@@ -15,47 +16,111 @@ export interface ReportTarget {
   unit: string;
 }
 
+const toNumber = (value: string): number => Number(value.replace(',', '.')) || 0;
+
+/** Step data straight from the server: how many pieces reached it and how many are left to report. */
+export function useStep(operationId: number) {
+  const [state, setState] = useState<{ order: OrderDetail; op: OrderOperation } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    api.get<{ order: OrderDetail }>(`/operations/${operationId}`)
+      .then(({ order }) => {
+        const op = order.operations.find((o) => o.id === operationId);
+        if (active && op) setState({ order, op });
+      })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : String(err)); });
+    return () => { active = false; };
+  }, [operationId]);
+  return { state, error };
+}
+
 /**
- * Confirms "apontamento" of a step. Reporting is always for the full order quantity; the
- * Endereçamento step also asks for the storage location.
+ * Partial report of a step: good, rework (reworked and then good) and scrap. Scrap opens a replacement
+ * request for PPCP. The Endereçamento step also asks for the storage location.
  */
+export function ReportForm({ order, op, operatorId, onDone, big }: {
+  order: OrderDetail;
+  op: OrderOperation;
+  operatorId?: number | null;
+  onDone: (result: OrderDetail) => void;
+  big?: boolean;
+}) {
+  const [good, setGood] = useState(String(op.qty_remaining));
+  const [rework, setRework] = useState('0');
+  const [scrap, setScrap] = useState('0');
+  const [notes, setNotes] = useState('');
+  const [location, setLocation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const isStorage = op.process_code === 'ENDERECAMENTO';
+  const total = toNumber(good) + toNumber(rework) + toNumber(scrap);
+  const tooMuch = total > op.qty_remaining + 1e-9;
+  const invalid = total <= 0 || tooMuch || (isStorage && !location.trim()) || (toNumber(scrap) > 0 && !notes.trim());
+
+  const submit = async () => {
+    setBusy(true);
+    const result = await attempt(() => api.post<OrderDetail>(`/operations/${op.id}/report`, {
+      operatorId: operatorId ?? null, good: toNumber(good), rework: toNumber(rework), scrap: toNumber(scrap),
+      notes: notes.trim() || null, storageLocation: isStorage ? location.trim() : null,
+    }), `${op.process_name} apontada`);
+    setBusy(false);
+    if (result) onDone(result);
+  };
+
+  const qtyInput = (label: string, value: string, set: (v: string) => void, hint?: string) => (
+    <Field label={label} hint={hint}>
+      <input className={`input num ${big ? 'input-lg' : ''}`} inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} />
+    </Field>
+  );
+
+  return (
+    <div className="report-form">
+      <div className="report-summary">
+        <span className="report-icon"><Icon name={processIcon(op.process_code)} size={22} /></span>
+        <div>
+          <div className="strong">{order.number} · {op.process_name}</div>
+          <div className="muted small"><span className="mono">{order.item_code}</span> {order.item_description}</div>
+        </div>
+        <div className="report-qty">{fmtQty(op.qty_remaining)}<small>{order.unit} a apontar</small></div>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        Chegaram {fmtQty(op.qty_input)} {order.unit} · já apontadas {fmtQty(op.qty_done + op.qty_scrap)}
+        {op.qty_scrap > 0 ? ` (${fmtQty(op.qty_scrap)} refugo)` : ''}. Pode apontar só uma parte: a próxima etapa já fica liberada.
+      </p>
+      <div className="form-grid">
+        {qtyInput('Boas', good, setGood)}
+        {qtyInput('Retrabalho', rework, setRework, 'Retrabalhadas e aprovadas')}
+        {qtyInput('Refugo', scrap, setScrap, 'Perdidas: vai para reposição')}
+      </div>
+      {toNumber(scrap) > 0 && (
+        <Field label="Motivo do refugo"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: trinca na solda" /></Field>
+      )}
+      {isStorage && (
+        <Field label="Endereço de armazenagem" hint="Ex.: A-03-02 (rua-prédio-nível)">
+          <input className="input mono" value={location} onChange={(e) => setLocation(e.target.value.toUpperCase())} />
+        </Field>
+      )}
+      {tooMuch && <p className="error-box" style={{ margin: 0 }}>Só há {fmtQty(op.qty_remaining)} {order.unit} para apontar nesta etapa.</p>}
+      <button type="button" className={`btn btn-ok ${big ? 'btn-lg' : ''}`} disabled={invalid || busy} onClick={() => void submit()}>
+        {busy ? 'Aguarde…' : `Apontar ${fmtQty(total)} ${order.unit}`}
+      </button>
+    </div>
+  );
+}
+
+/** Modal used by Meu posto, Linha de produção and the order page. */
 export function ReportDialog({ target, operatorId, onClose, onDone }: {
   target: ReportTarget;
   operatorId?: number | null;
   onClose: () => void;
   onDone: (result: unknown) => void;
 }) {
-  const [location, setLocation] = useState('');
-  const isStorage = target.processCode === 'ENDERECAMENTO';
-  const confirm = async () => {
-    const result = await attempt(() => api.post(`/operations/${target.operationId}/finish`, {
-      operatorId: operatorId ?? null, qtyDone: target.quantity, storageLocation: isStorage ? location.trim() : null,
-    }), `${target.processName} apontada`);
-    if (result) onDone(result);
-  };
+  const { state, error } = useStep(target.operationId);
   return (
-    <ConfirmDialog
-      title={`Apontar ${target.processName}`}
-      confirmLabel={`Apontar ${fmtQty(target.quantity)} ${target.unit}`}
-      tone="ok"
-      disabled={isStorage && !location.trim()}
-      onConfirm={confirm}
-      onClose={onClose}
-    >
-      <div className="report-summary">
-        <span className="report-icon"><Icon name={processIcon(target.processCode)} size={22} /></span>
-        <div>
-          <div className="strong">{target.orderNumber} · {target.processName}</div>
-          <div className="muted small"><span className="mono">{target.itemCode}</span> {target.itemDescription}</div>
-        </div>
-        <div className="report-qty">{fmtQty(target.quantity)}<small>{target.unit}</small></div>
-      </div>
-      <p className="muted small" style={{ margin: 0 }}>O apontamento é sempre da quantidade total da OP. Depois de apontar, a próxima etapa fica liberada.</p>
-      {isStorage && (
-        <Field label="Endereço de armazenagem" hint="Ex.: A-03-02 (rua-prédio-nível)">
-          <input autoFocus className="input mono" value={location} onChange={(e) => setLocation(e.target.value.toUpperCase())} />
-        </Field>
-      )}
-    </ConfirmDialog>
+    <Modal title={`Apontar ${target.processName}`} onClose={onClose}>
+      {error && <p className="error-box">{error}</p>}
+      {!state && !error && <p className="muted">Carregando…</p>}
+      {state && <ReportForm order={state.order} op={state.op} operatorId={operatorId} onDone={onDone} />}
+    </Modal>
   );
 }

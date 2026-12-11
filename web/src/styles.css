@@ -752,3 +752,20 @@ td.check-cell, th.check-cell { width: 36px; padding-right: 0; }
 .link-button:hover { text-decoration: underline; }
 .chip.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 tr.selected td { background: var(--accent-soft); }
+.report-form { display: grid; gap: 12px; }
+.qr { display: block; image-rendering: pixelated; }
+.scan-video { width: 100%; max-height: 60vh; border-radius: 12px; background: #000; object-fit: cover; }
+.print-step { border: 1.5px solid #000; border-radius: 4px; padding: 8px; margin-top: 10px; break-inside: avoid; }
+.print-step-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.print-step-title { font-weight: 800; font-size: 14px; }
+.print-step-qr { text-align: center; }
+.print-step-qr .tiny, .tiny { font-size: 9px; }
+.print-boxes td { height: 22px; }
+.print-drawings .print-drawing { margin: 10px 0; break-inside: avoid; }
+.print-drawings img { max-width: 100%; max-height: 240mm; display: block; margin-top: 6px; }
+.print-pdf { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+@media print { .print-drawings { break-before: page; } }
+.label-sheet { background: #fff; color: #000; width: 100mm; margin: 20px auto; padding: 6mm; border: 1px dashed #999; font-size: 12px; }
+.label-sheet .big { font-size: 22px; font-weight: 800; }
+@media print { .label-sheet { border: none; margin: 0; } }
+.plain-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import type { ReplacementRequest } from '../../../server/domain/quality.ts';
 import type { ApprovalLine, Customer, SalesOrder } from '../../../server/domain/sales.ts';
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
@@ -34,6 +35,7 @@ export default function SalesOrderEdit() {
   const [draft, setDraft] = useState<Draft>(newDraft);
   const [confirm, setConfirm] = useState<'send' | 'cancel' | 'approve' | 'reject' | null>(null);
   const [reason, setReason] = useState('');
+  const replacements = useLoad(() => (id ? api.get<ReplacementRequest[]>(`/replacements?salesOrderId=${id}`) : Promise.resolve([])), `sales-replacements-${id ?? 'new'}`);
   const canApprove = can('sales.approve') && order.data?.status === 'ENVIADA';
   const plan = useLoad(() => (canApprove ? api.get<ApprovalLine[]>(`/sales-orders/${id}/approval`) : Promise.resolve([])), `approval-${id}-${canApprove}`);
 
@@ -136,6 +138,21 @@ export default function SalesOrderEdit() {
               </tbody>
             </table>
           </div>
+        </section>
+      )}
+
+      {(replacements.data?.length ?? 0) > 0 && (
+        <section className="card">
+          <div className="card-head"><h2>Refugo e reposição</h2></div>
+          <ul className="plain-list">
+            {replacements.data?.map((r) => (
+              <li key={r.id} className={r.status === 'REPROVADA' ? 'error-box' : undefined}>
+                <strong>{fmtQty(r.quantity)} {r.unit} de {r.item_code}</strong> refugadas em {r.process_name} ({r.order_number}) — <StatusBadge status={r.status} />
+                {r.status === 'APROVADA' && r.replacement_order_number ? ` reposição na ${r.replacement_order_number}` : ''}
+                {r.status === 'REPROVADA' ? ` sem reposição: ${r.decision_note ?? ''}` : ''}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

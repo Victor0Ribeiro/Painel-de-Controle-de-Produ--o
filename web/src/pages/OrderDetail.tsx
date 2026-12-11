@@ -52,6 +52,7 @@ export default function OrderDetail() {
           <>
             <ExportMenu ids={[order.id]} />
             <Link className="btn" to={`/ordens/${order.id}/imprimir`} target="_blank"><Icon name="printer" size={16} /> Imprimir</Link>
+            {order.status === 'CONCLUIDA' && <Link className="btn" to={`/ordens/${order.id}/etiqueta`} target="_blank"><Icon name="printer" size={16} /> Etiqueta</Link>}
             {!closed && <MoreMenu onEdit={() => setDialog('editar')} onCancel={() => setDialog('cancelar')} />}
           </>
         }

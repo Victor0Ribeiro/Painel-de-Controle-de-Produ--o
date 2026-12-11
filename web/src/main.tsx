@@ -19,6 +19,10 @@ import Orders from './pages/Orders.tsx';
 import Paints from './pages/Paints.tsx';
 import People from './pages/People.tsx';
 import Picking from './pages/Picking.tsx';
+import OrderLabel from './pages/OrderLabel.tsx';
+import Quality from './pages/Quality.tsx';
+import Replacements from './pages/Replacements.tsx';
+import Report, { ScanQr } from './pages/Report.tsx';
 import Customers from './pages/Customers.tsx';
 import SalesOrderEdit from './pages/SalesOrderEdit.tsx';
 import SalesOrders from './pages/SalesOrders.tsx';
@@ -55,6 +59,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
       { to: '/', label: 'Painel', short: 'Painel', icon: 'dashboard', end: true, access: 'reports.read', element: <Dashboard /> },
       { to: '/ordens', label: 'Ordens de produção', short: 'Ordens', icon: 'orders', access: 'orders.read', element: <Orders /> },
       { to: '/roteiros', label: 'Roteiros de item', icon: 'routing', access: 'items.read', element: <Items /> },
+      { to: '/reposicoes', label: 'Reposição de refugo', short: 'Reposição', icon: 'rotate', access: 'orders.read', element: <Replacements /> },
       { to: '/tintas', label: 'Tintas', icon: 'brush', access: 'paints.write', element: <Paints /> },
     ],
   },
@@ -65,12 +70,14 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
       { to: '/estoque', label: 'Estoque', icon: 'warehouse', access: 'stock.read', element: <Stock /> },
       { to: '/producao', label: 'Linha de produção', short: 'Linha', icon: 'factory', access: 'production.board', element: <Production /> },
       { to: '/sequencias', label: 'Sequência por pessoa', icon: 'queue', access: 'production.assign', element: <Sequences /> },
+      { to: '/ler-qr', label: 'Ler QR da etapa', short: 'Ler QR', icon: 'search', access: 'production.report', element: <ScanQr /> },
       { to: '/meu-posto', label: 'Meu posto', short: 'Meu posto', icon: 'user', access: 'production.report', element: <MyStation /> },
     ],
   },
   {
     title: 'Pessoas e cadastros',
     screens: [
+      { to: '/indicadores', label: 'Indicadores de qualidade', icon: 'target', access: 'quality.read', element: <Quality /> },
       { to: '/historico', label: 'Histórico', icon: 'history', access: 'reports.read', element: <History /> },
       { to: '/colaboradores', label: 'Colaboradores', icon: 'users', access: 'people.manage', element: <People /> },
       { to: '/avaliacoes', label: 'Avaliações', icon: 'target', access: canEvaluate, element: <Evaluations /> },
@@ -122,6 +129,7 @@ function Shell() {
       <Routes>
         <Route path="/ordens/imprimir" element={<OrderPrint />} />
         <Route path="/ordens/:id/imprimir" element={<OrderPrint />} />
+        <Route path="/ordens/:id/etiqueta" element={<OrderLabel />} />
       </Routes>
     );
   }
@@ -178,6 +186,7 @@ function Shell() {
             {!screens.some((s) => s.to === '/') && <Route path="/" element={home ? <Navigate to={home.to} replace /> : <NoAccess />} />}
             {newOrder && <Route path="/ordens/nova" element={<OrderNew />} />}
             {can('orders.read') && <Route path="/ordens/:id" element={<OrderDetail />} />}
+            {can('production.report') && <Route path="/apontar/:id" element={<Report />} />}
             {can('sales.write') && <Route path="/pedidos/novo" element={<SalesOrderEdit />} />}
             {can('sales.read') && <Route path="/pedidos/:id" element={<SalesOrderEdit />} />}
             {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}

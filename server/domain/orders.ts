@@ -158,6 +158,11 @@ export interface OrderRow {
   parent_order_id: number | null;
   parent_number: string | null;
   origin: OrderOrigin;
+  item_finish: string | null;
+  paint_code: string | null;
+  paint_description: string | null;
+  source_order_id: number | null;
+  produced_qty: number | null;
   sales_order_id: number | null;
   sales_order_number: string | null;
   customer_name: string | null;
@@ -341,6 +346,7 @@ const ORDER_SELECT = `
          o.quantity, o.status, o.priority, o.due_date, o.notes, o.parent_order_id, parent.number AS parent_number,
          o.storage_location, o.created_at, o.started_at, o.finished_at,
          o.origin, o.sales_order_id, so.number AS sales_order_number, cu.name AS customer_name,
+         i.finish AS item_finish, pt.code AS paint_code, pt.description AS paint_description, o.source_order_id, o.produced_qty,
          (SELECT COUNT(*) FROM mrp.order_operations x WHERE x.order_id = o.id) AS ops_total,
          (SELECT COUNT(*) FROM mrp.order_operations x WHERE x.order_id = o.id AND x.status = 'CONCLUIDA') AS ops_done,
          (SELECT p.name FROM mrp.order_operations x JOIN mrp.processes p ON p.id = x.process_id
@@ -353,6 +359,7 @@ const ORDER_SELECT = `
   FROM mrp.production_orders o
   JOIN mrp.items i ON i.id = o.item_id
   LEFT JOIN mrp.production_orders parent ON parent.id = o.parent_order_id
+  LEFT JOIN mrp.paints pt ON pt.id = i.paint_id
   LEFT JOIN mrp.sales_orders so ON so.id = o.sales_order_id
   LEFT JOIN mrp.customers cu ON cu.id = so.customer_id`;
 
