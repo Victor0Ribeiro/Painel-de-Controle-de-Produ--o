@@ -57,6 +57,8 @@ export interface CreateOrderInput {
   salesOrderId?: number | null;
   /** Sales order line this order fulfils (top-level order only). */
   salesOrderLineId?: number | null;
+  /** Order where the scrap happened (replacement orders, origin OR). */
+  sourceOrderId?: number | null;
   /** Assignments aligned by index with the planned operations of the top-level order. */
   operations?: AssignmentInput[];
 }
@@ -76,7 +78,13 @@ export interface OrderOperation {
   started_at: string | null;
   finished_at: string | null;
   operators: Array<{ id: number; name: string; registration: string; shift: number; queue_position: number }>;
-  /** Earlier production steps still open (the step cannot be reported until they are done). */
+  qty_rework: number;
+  qty_scrap: number;
+  /** Pieces that reached the step (order quantity for the first step, else produced by the previous). */
+  qty_input: number;
+  /** Still to report on the step. */
+  qty_remaining: number;
+  /** Previous production step that has not produced anything yet (the step waits for its pieces). */
   waiting_for: string[];
   /** Material codes of this step not picked yet. */
   missing_materials: string[];
@@ -99,11 +107,14 @@ export async function operationGate(db: Db, operationId: number): Promise<Operat
   );
   if (!op) throw notFound('Operação');
   if (op.process_code === 'SEPARACAO') return { waiting_for: [], missing_materials: [] };
+  // Released as soon as the previous production step produced something (partial reporting).
   const waiting = await all<{ name: string }>(
     db,
     `SELECT p.name FROM mrp.order_operations x JOIN mrp.processes p ON p.id = x.process_id
-     WHERE x.order_id = ? AND x.seq < ? AND p.code <> 'SEPARACAO' AND x.status <> 'CONCLUIDA' ORDER BY x.seq`,
-    op.order_id, op.seq,
+     WHERE x.order_id = ? AND x.seq < ? AND p.code <> 'SEPARACAO' AND x.qty_done <= 0
+       AND x.seq = (SELECT MAX(y.seq) FROM mrp.order_operations y JOIN mrp.processes q ON q.id = y.process_id
+                    WHERE y.order_id = x.order_id AND y.seq < ? AND q.code <> 'SEPARACAO')`,
+    op.order_id, op.seq, op.seq,
   );
   const missing = await all<{ code: string }>(
     db,
@@ -250,16 +261,14 @@ export async function previewOrder(db: Db, itemId: number, quantity: number, gen
 
 /** Next number of the year, taken atomically so concurrent emissions never collide. */
 async function nextOrderNumber(db: Db): Promise<string> {
-  const year = Number(todayStamp().slice(0, 4));
+  // Continuous numbering OP-000001 (never restarted): global counter on row year = 0.
   const row = await one<{ last_number: number }>(
     db,
-    `INSERT INTO mrp.order_counters (year, last_number)
-     VALUES (?, COALESCE((SELECT MAX(CAST(split_part(number, '-', 3) AS integer)) FROM mrp.production_orders WHERE number LIKE ?), 0) + 1)
+    `INSERT INTO mrp.order_counters (year, last_number) VALUES (0, (SELECT COUNT(*) FROM mrp.production_orders) + 1)
      ON CONFLICT (year) DO UPDATE SET last_number = mrp.order_counters.last_number + 1
      RETURNING last_number`,
-    year, `OP-${year}-%`,
   );
-  return `OP-${year}-${String(row?.last_number ?? 1).padStart(5, '0')}`;
+  return `OP-${String(row?.last_number ?? 1).padStart(6, '0')}`;
 }
 
 async function insertOrder(db: Db, preview: OrderPreview, input: CreateOrderInput, parentId: number | null): Promise<number> {
@@ -270,11 +279,12 @@ async function insertOrder(db: Db, preview: OrderPreview, input: CreateOrderInpu
   const orderId = await insert(
     db,
     `INSERT INTO mrp.production_orders
-       (number, item_id, quantity, status, priority, due_date, notes, parent_order_id, created_at, origin, sales_order_id, sales_order_line_id)
-     VALUES (?, ?, ?, 'ABERTA', ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (number, item_id, quantity, status, priority, due_date, notes, parent_order_id, created_at, origin, sales_order_id, sales_order_line_id, source_order_id)
+     VALUES (?, ?, ?, 'ABERTA', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     number, preview.item.id, preview.quantity, input.priority ?? 2, input.dueDate ?? null,
     parentId === null ? (input.notes ?? null) : null, parentId, nowStamp(),
     input.origin ?? 'OE', input.salesOrderId ?? null, parentId === null ? (input.salesOrderLineId ?? null) : null,
+    parentId === null ? (input.sourceOrderId ?? null) : null,
   );
   const operationIds: number[] = [];
   for (const [index, op] of preview.operations.entries()) {
@@ -391,10 +401,11 @@ export async function getOrderRow(db: Db, id: number): Promise<OrderRow> {
 }
 
 async function getOperations(db: Db, orderId: number): Promise<OrderOperation[]> {
-  const ops = await all<Omit<OrderOperation, 'operators' | 'waiting_for' | 'missing_materials'>>(
+  const order = await one<{ quantity: number }>(db, 'SELECT quantity FROM mrp.production_orders WHERE id = ?', orderId);
+  const ops = await all<Omit<OrderOperation, 'operators' | 'waiting_for' | 'missing_materials' | 'qty_input' | 'qty_remaining'>>(
     db,
     `SELECT op.id, op.seq, op.process_id, p.code AS process_code, p.name AS process_name,
-            op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.std_minutes,
+            op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.qty_rework, op.qty_scrap, op.std_minutes,
             op.instructions, op.started_at, op.finished_at
      FROM mrp.order_operations op JOIN mrp.processes p ON p.id = op.process_id
      LEFT JOIN mrp.workstations w ON w.id = op.workstation_id
@@ -402,7 +413,12 @@ async function getOperations(db: Db, orderId: number): Promise<OrderOperation[]>
     orderId,
   );
   const result: OrderOperation[] = [];
+  let input = order?.quantity ?? 0;
   for (const op of ops) {
+    const isSeparation = op.process_code === 'SEPARACAO';
+    const qty_input = isSeparation ? (order?.quantity ?? 0) : round(input);
+    const qty_remaining = isSeparation ? 0 : round(Math.max(input - op.qty_done - op.qty_scrap, 0));
+    if (!isSeparation) input = op.qty_done;
     const gate = op.status === 'CONCLUIDA' ? { waiting_for: [], missing_materials: [] } : await operationGate(db, op.id);
     const operators = await all<OrderOperation['operators'][number]>(
       db,
@@ -411,7 +427,7 @@ async function getOperations(db: Db, orderId: number): Promise<OrderOperation[]>
        WHERE a.operation_id = ? ORDER BY opr.name`,
       op.id,
     );
-    result.push({ ...op, ...gate, operators });
+    result.push({ ...op, ...gate, operators, qty_input, qty_remaining });
   }
   return result;
 }

@@ -65,7 +65,7 @@ describe('geração de OP', () => {
         { workstationId: await workstationId(db, 'Triumph 2'), operatorIds: [await operatorId(db, 'Matheus')] },
       ],
     });
-    expect(order.number).toMatch(/^OP-\d{4}-00007$/);
+    expect(order.number).toBe("OP-000007");
     expect(order.status).toBe('ABERTA');
     expect(order.operations[0]?.operators.map((o) => o.name)).toEqual(['Luan']);
     expect(order.operations[1]?.workstation_name).toBe('Triumph 2');
@@ -105,8 +105,8 @@ describe('regras de apontamento', () => {
     const db = await seededDb();
     const order = await newOrder(db);
     await pickAll(db, order.id);
-    await expect(startOperation(db, opOf(order, 'DOBRA').id)).rejects.toThrow(/conclua antes: Corte/);
-    expect(opOf(await getOrder(db, order.id), 'PINTURA').waiting_for).toEqual(['Corte', 'Dobra', 'Solda', 'Lixa', 'Inspeção da qualidade']);
+    await expect(startOperation(db, opOf(order, 'DOBRA').id)).rejects.toThrow(/aguardando peças de: Corte/);
+    expect(opOf(await getOrder(db, order.id), 'PINTURA').waiting_for).toEqual(['Inspeção da qualidade']);
   });
 
   it('precisa iniciar antes de apontar', async () => {

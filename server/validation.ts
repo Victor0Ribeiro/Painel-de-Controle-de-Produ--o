@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { badRequest } from './domain/common.ts';
 import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
 import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
+import { REPLACEMENT_STATUSES } from './domain/quality.ts';
 import { SALES_STATUSES } from './domain/sales.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ROLES } from './permissions.ts';
@@ -134,6 +135,23 @@ export const finishSchema = z.object({
   qtyDone: z.number().nonnegative().optional(),
   storageLocation: text(50).nullable().optional(),
 });
+
+const qty = z.coerce.number().nonnegative().max(1_000_000).optional();
+export const reportSchema = z.object({
+  operatorId: optionalId,
+  good: qty,
+  rework: qty,
+  scrap: qty,
+  notes: text(300).nullable().optional(),
+  storageLocation: text(50).nullable().optional(),
+});
+
+export const decisionSchema = z.object({ note: text(500).nullable().optional() });
+export const replacementQuery = z.object({
+  status: z.enum(REPLACEMENT_STATUSES).optional(),
+  salesOrderId: id.optional(),
+});
+export const periodQuery = z.object({ from: date, to: date });
 
 /** Picking is all-or-nothing: the full required quantity is picked or the pick is undone. */
 export const pickSchema = z.object({ picked: z.boolean(), operatorId: optionalId });

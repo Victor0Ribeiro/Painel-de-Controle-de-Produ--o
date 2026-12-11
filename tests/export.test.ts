@@ -50,7 +50,7 @@ describe('exportação de ordens', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-disposition']).toMatch(/ordens-producao-.*\.xlsx/);
     const workbook = await readWorkbook(res.body as Buffer);
-    expect(workbook.getWorksheet('Ordens')?.getRow(2).getCell(1).value).toBe(`OP-${new Date().getFullYear()}-00001`);
+    expect(workbook.getWorksheet('Ordens')?.getRow(2).getCell(1).value).toBe("OP-000001");
   });
 
   it('rejeita ids malformados', async () => {

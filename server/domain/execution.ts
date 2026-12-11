@@ -1,13 +1,70 @@
 import type { Db } from '../db.ts';
-import { all, badRequest, conflict, lockOrder, logEvent, notFound, nowStamp, one, run, tx } from './common.ts';
+import { currentActor } from '../context.ts';
+import { all, badRequest, conflict, insert, lockOrder, logEvent, notFound, nowStamp, one, run, tx } from './common.ts';
 import { getOrder, getOrderRow, operationGate, type OrderDetail, type OrderStatus } from './orders.ts';
+import { openReplacementRequest } from './quality.ts';
 import { getOperator } from './resources.ts';
+
+const EPSILON = 1e-9;
+const roundQty = (value: number): number => Math.round(value * 10000) / 10000;
+
+export interface FlowStep {
+  id: number;
+  seq: number;
+  status: string;
+  process_code: string;
+  process_name: string;
+  /** Produced (good + rework). */
+  qty_done: number;
+  qty_scrap: number;
+  /** Pieces that reached this step: the order quantity for the first step, else what the previous produced. */
+  input: number;
+  /** Still to report here: input − produced − scrap. */
+  remaining: number;
+}
+
+/** Production steps of an order (Separação excluded) with what reached each one and what is left. */
+export async function productionFlow(db: Db, orderId: number): Promise<FlowStep[]> {
+  const order = await getOrderRow(db, orderId);
+  const ops = await all<Omit<FlowStep, 'input' | 'remaining'>>(
+    db,
+    `SELECT op.id, op.seq, op.status, p.code AS process_code, p.name AS process_name, op.qty_done, op.qty_scrap
+     FROM mrp.order_operations op JOIN mrp.processes p ON p.id = op.process_id
+     WHERE op.order_id = ? AND p.code <> 'SEPARACAO' ORDER BY op.seq`,
+    orderId,
+  );
+  let input = order.quantity;
+  return ops.map((op) => {
+    const step = { ...op, input: roundQty(input), remaining: roundQty(Math.max(input - op.qty_done - op.qty_scrap, 0)) };
+    input = op.qty_done;
+    return step;
+  });
+}
+
+/** Closes (or reopens) steps after a report: a step is done when the previous is done and nothing is left. */
+async function closeSteps(db: Db, orderId: number): Promise<void> {
+  let previousClosed = true;
+  for (const step of await productionFlow(db, orderId)) {
+    const shouldClose: boolean = previousClosed && step.remaining <= EPSILON && (step.status !== 'PENDENTE' || step.input <= EPSILON);
+    if (shouldClose && step.status !== 'CONCLUIDA') {
+      const now = nowStamp();
+      await run(db, "UPDATE mrp.order_operations SET status = 'CONCLUIDA', started_at = COALESCE(started_at, ?), finished_at = ? WHERE id = ?", now, now, step.id);
+    } else if (!shouldClose && step.status === 'CONCLUIDA') {
+      await run(db, "UPDATE mrp.order_operations SET status = 'EM_ANDAMENTO', finished_at = NULL WHERE id = ?", step.id);
+    }
+    previousClosed = shouldClose;
+  }
+}
 
 /*
  * Shop-floor reporting rules
- * - Production steps follow the routing: a step starts only when every earlier production step is finished.
+ * - Production steps follow the routing: a step is released once the previous production step produced
+ *   something (partial reporting), and it can only report up to what reached it.
+ * - Each report splits pieces into good, rework (reworked and then good) and scrap. Produced = good + rework.
+ * - A step closes when the previous one is closed and everything that reached it was reported.
+ *   The order completes when every step is closed; the last step's produced quantity goes to stock.
+ * - Scrap opens a replacement request that PPCP approves or rejects (quality.ts).
  * - A step starts only when all material consumed in it has been picked.
- * - A step must be started before it is reported, and it is reported for the full order quantity.
  * - Picking is all-or-nothing per material and needs warehouse stock; Separação (picking) runs in
  *   parallel to production and finishes by itself when every material is picked.
  * - Only the last reported step can be reverted, so history is never rewritten in the middle.
@@ -44,7 +101,7 @@ async function assertOrderOpen(db: Db, orderId: number): Promise<void> {
 async function assertGate(db: Db, op: OperationState, action: string): Promise<void> {
   const gate = await operationGate(db, op.id);
   const reasons: string[] = [];
-  if (gate.waiting_for.length > 0) reasons.push(`conclua antes: ${gate.waiting_for.join(', ')}`);
+  if (gate.waiting_for.length > 0) reasons.push(`aguardando peças de: ${gate.waiting_for.join(', ')}`);
   if (gate.missing_materials.length > 0) reasons.push(`material ainda não separado: ${gate.missing_materials.join(', ')}`);
   if (reasons.length > 0) throw conflict(`Não é possível ${action} ${op.process_name} — ${reasons.join('; ')}.`);
 }
@@ -91,10 +148,15 @@ export async function recomputeOrderStatus(db: Db, orderId: number): Promise<Ord
     next, next === 'ABERTA' ? null : now, next === 'CONCLUIDA' ? now : null, orderId,
   );
   if (next === 'CONCLUIDA') {
-    await run(db, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', order.quantity, order.item_id);
-    await logEvent(db, { orderId, type: 'CONCLUSAO', message: `${order.number} concluída (+${order.quantity} ${order.unit} em estoque)` });
+    const steps = await productionFlow(db, orderId);
+    const produced = roundQty(steps.at(-1)?.qty_done ?? order.quantity);
+    await run(db, 'UPDATE mrp.production_orders SET produced_qty = ? WHERE id = ?', produced, orderId);
+    await run(db, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', produced, order.item_id);
+    await logEvent(db, { orderId, type: 'CONCLUSAO', message: `${order.number} concluída (+${produced} ${order.unit} em estoque)` });
   } else if (order.status === 'CONCLUIDA') {
-    await run(db, 'UPDATE mrp.items SET stock = stock - ? WHERE id = ?', order.quantity, order.item_id);
+    const produced = (await one<{ produced_qty: number | null }>(db, 'SELECT produced_qty FROM mrp.production_orders WHERE id = ?', orderId))?.produced_qty ?? order.quantity;
+    await run(db, 'UPDATE mrp.items SET stock = stock - ? WHERE id = ?', produced, order.item_id);
+    await run(db, 'UPDATE mrp.production_orders SET produced_qty = NULL WHERE id = ?', orderId);
     await logEvent(db, { orderId, type: 'REABERTURA', message: `${order.number} reaberta` });
   }
   return next;
@@ -143,9 +205,81 @@ export async function startOperation(db: Db, operationId: number, operatorId: nu
 
 export interface FinishInput {
   operatorId?: number | null;
-  /** Must equal the order quantity when given: reporting is always for the full quantity. */
+  /** When given, must equal what is left on the step: "finish" always reports everything left as good. */
   qtyDone?: number;
   storageLocation?: string | null;
+}
+
+export interface ReportInput {
+  operatorId?: number | null;
+  good?: number;
+  rework?: number;
+  scrap?: number;
+  notes?: string | null;
+  storageLocation?: string | null;
+}
+
+/** Records one report on a started step: validates the quantities, updates totals, closes steps, opens replacement for scrap. */
+async function applyReport(t: Db, op: OperationState, input: ReportInput): Promise<void> {
+  const good = roundQty(input.good ?? 0);
+  const rework = roundQty(input.rework ?? 0);
+  const scrap = roundQty(input.scrap ?? 0);
+  const total = roundQty(good + rework + scrap);
+  if (good < 0 || rework < 0 || scrap < 0) throw badRequest('Quantidades não podem ser negativas.');
+  if (total <= 0) throw badRequest('Informe quantas peças ficaram boas, foram retrabalhadas ou refugadas.');
+  const order = await getOrderRow(t, op.order_id);
+  const step = (await productionFlow(t, op.order_id)).find((s) => s.id === op.id);
+  if (!step) throw notFound('Etapa');
+  if (total > step.remaining + EPSILON) {
+    throw badRequest(`${op.process_name}: só há ${step.remaining} ${order.unit} para apontar (chegaram ${step.input}, já apontadas ${roundQty(step.qty_done + step.qty_scrap)}).`);
+  }
+  const location = input.storageLocation?.trim() ?? '';
+  if (op.process_code === 'ENDERECAMENTO') {
+    if (location === '') throw badRequest('Informe o endereço de armazenagem para concluir o endereçamento.');
+    await run(t, 'UPDATE mrp.production_orders SET storage_location = ? WHERE id = ?', location, op.order_id);
+  }
+  await run(
+    t, 'UPDATE mrp.order_operations SET qty_done = qty_done + ?, qty_rework = qty_rework + ?, qty_scrap = qty_scrap + ? WHERE id = ?',
+    roundQty(good + rework), rework, scrap, op.id,
+  );
+  const actorId = currentActor()?.id ?? null;
+  const reportId = await insert(
+    t,
+    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    op.id, op.order_id, input.operatorId ?? actorId, good, rework, scrap, input.notes?.trim() || null, nowStamp(), actorId,
+  );
+  const parts = [good && `${good} boas`, rework && `${rework} retrabalho`, scrap && `${scrap} refugo`].filter(Boolean).join(', ');
+  const where = location ? ` (endereço ${location})` : '';
+  await logEvent(t, {
+    orderId: op.order_id, operationId: op.id, operatorId: input.operatorId ?? null, type: 'FIM',
+    message: `${op.process_name} apontada: ${parts} ${order.unit}${await operatorSuffix(t, input.operatorId)}${where}`,
+  });
+  if (scrap > 0) await openReplacementRequest(t, { orderId: op.order_id, operationId: op.id, reportId, quantity: scrap, reason: input.notes ?? null });
+  await closeSteps(t, op.order_id);
+  await recomputeOrderStatus(t, op.order_id);
+}
+
+/** Starts the step if still pending (after the gate check), inside the caller's lock. */
+async function ensureStarted(t: Db, op: OperationState, operatorId: number | null): Promise<void> {
+  if (op.status !== 'PENDENTE') return;
+  await assertGate(t, op, 'iniciar');
+  await run(t, "UPDATE mrp.order_operations SET status = 'EM_ANDAMENTO', started_at = ? WHERE id = ?", nowStamp(), op.id);
+  await logEvent(t, { orderId: op.order_id, operationId: op.id, operatorId, type: 'INICIO', message: `${op.process_name} iniciada${await operatorSuffix(t, operatorId)}` });
+}
+
+/** Partial report from the shop floor (QR of the step): starts the step if needed. */
+export async function reportOperation(db: Db, operationId: number, input: ReportInput): Promise<OrderDetail> {
+  const orderId = await withLockedOperation(db, operationId, async (t, op) => {
+    await assertOrderOpen(t, op.order_id);
+    if (op.process_code === 'SEPARACAO') throw badRequest('A separação é apontada material a material, no almoxarifado.');
+    if (op.status === 'CONCLUIDA') throw conflict(`${op.process_name} já está concluída.`);
+    await ensureStarted(t, op, input.operatorId ?? null);
+    await assertGate(t, op, 'apontar');
+    await applyReport(t, op, input);
+    return op.order_id;
+  });
+  return getOrder(db, orderId);
 }
 
 export async function finishOperation(db: Db, operationId: number, input: FinishInput = {}): Promise<OrderDetail> {
@@ -155,24 +289,14 @@ export async function finishOperation(db: Db, operationId: number, input: Finish
     if (op.status === 'CONCLUIDA') throw conflict(`${op.process_name} já está concluída.`);
     if (op.status !== 'EM_ANDAMENTO') throw conflict(`Inicie ${op.process_name} antes de apontar.`);
     const order = await getOrderRow(t, op.order_id);
-    if (input.qtyDone !== undefined && input.qtyDone !== order.quantity) {
-      throw badRequest(`O apontamento é sempre da quantidade total da OP (${order.quantity} ${order.unit}).`);
-    }
     await assertGate(t, op, 'apontar');
-    const location = input.storageLocation?.trim() ?? '';
-    if (op.process_code === 'ENDERECAMENTO' && location === '') {
-      throw badRequest('Informe o endereço de armazenagem para concluir o endereçamento.');
+    const step = (await productionFlow(t, op.order_id)).find((s) => s.id === op.id);
+    const left = step?.remaining ?? 0;
+    if (input.qtyDone !== undefined && Math.abs(input.qtyDone - left) > EPSILON) {
+      throw badRequest(`"Concluir" aponta a quantidade total da OP (${left} ${order.unit}) que falta na etapa; para apontar só uma parte, use o apontamento parcial.`);
     }
-    await run(t, "UPDATE mrp.order_operations SET status = 'CONCLUIDA', qty_done = ?, finished_at = ? WHERE id = ?", order.quantity, nowStamp(), operationId);
-    if (op.process_code === 'ENDERECAMENTO') {
-      await run(t, 'UPDATE mrp.production_orders SET storage_location = ? WHERE id = ?', location, op.order_id);
-    }
-    const where = location ? ` (endereço ${location})` : '';
-    await logEvent(t, {
-      orderId: op.order_id, operationId, operatorId: input.operatorId ?? null, type: 'FIM',
-      message: `${op.process_name} apontada: ${order.quantity} ${order.unit}${await operatorSuffix(t, input.operatorId)}${where}`,
-    });
-    await recomputeOrderStatus(t, op.order_id);
+    if (left <= EPSILON) throw conflict(`Nada a apontar em ${op.process_name}: aguarde as peças da etapa anterior.`);
+    await applyReport(t, op, { operatorId: input.operatorId ?? null, good: left, storageLocation: input.storageLocation });
     return op.order_id;
   });
   return getOrder(db, orderId);
@@ -192,11 +316,16 @@ export async function reopenOperation(db: Db, operationId: number, operatorId: n
       op.order_id, op.seq,
     );
     if (later.length > 0) throw conflict(`Estorne antes as etapas seguintes: ${later.map((l) => l.name).join(', ')}.`);
-    await run(t, "UPDATE mrp.order_operations SET status = 'PENDENTE', qty_done = 0, started_at = NULL, finished_at = NULL WHERE id = ?", operationId);
+    const decided = await one<{ n: number }>(t, "SELECT COUNT(*) AS n FROM mrp.replacement_requests WHERE operation_id = ? AND status <> 'PENDENTE'", operationId);
+    if (Number(decided?.n)) throw conflict(`${op.process_name} tem reposição de refugo já decidida pelo PPCP; não é possível estornar.`);
+    await run(t, 'DELETE FROM mrp.replacement_requests WHERE operation_id = ?', operationId);
+    await run(t, 'DELETE FROM mrp.operation_reports WHERE operation_id = ?', operationId);
+    await run(t, "UPDATE mrp.order_operations SET status = 'PENDENTE', qty_done = 0, qty_rework = 0, qty_scrap = 0, started_at = NULL, finished_at = NULL WHERE id = ?", operationId);
     await logEvent(t, {
       orderId: op.order_id, operationId, operatorId, type: 'ESTORNO',
       message: `${op.process_name} estornada${await operatorSuffix(t, operatorId)}`,
     });
+    await closeSteps(t, op.order_id);
     await recomputeOrderStatus(t, op.order_id);
     return op.order_id;
   });

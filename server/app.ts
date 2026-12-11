@@ -15,6 +15,7 @@ import * as reports from './domain/reports.ts';
 import * as resources from './domain/resources.ts';
 import * as stock from './domain/stock.ts';
 import { peopleRoutes } from './people-routes.ts';
+import { qualityRoutes } from './quality-routes.ts';
 import { salesRoutes } from './sales-routes.ts';
 import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
 import * as v from './validation.ts';
@@ -98,6 +99,11 @@ function operationRoutes(db: Db): express.Router {
     res.json(await exec.startOperation(db, paramId(req), v.parse(v.startSchema, req.body ?? {}).operatorId ?? null));
   });
   r.post('/:id/finish', report, async (req, res) => { res.json(await exec.finishOperation(db, paramId(req), v.parse(v.finishSchema, req.body ?? {}))); });
+  r.get('/:id', report, async (req, res) => {
+    const id = paramId(req);
+    res.json({ operationId: id, order: await orders.getOrder(db, (await queue.getOperationRef(db, id)).order_id) });
+  });
+  r.post('/:id/report', report, async (req, res) => { res.json(await exec.reportOperation(db, paramId(req), v.parse(v.reportSchema, req.body ?? {}))); });
   r.post('/:id/reopen', report, async (req, res) => {
     res.json(await exec.reopenOperation(db, paramId(req), v.parse(v.startSchema, req.body ?? {}).operatorId ?? null));
   });
@@ -237,6 +243,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api/reports', reportRoutes(db));
   app.use('/api', peopleRoutes(db));
   app.use('/api', salesRoutes(db));
+  app.use('/api', qualityRoutes(db));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });
 

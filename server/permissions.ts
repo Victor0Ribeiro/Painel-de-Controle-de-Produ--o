@@ -31,6 +31,10 @@ export const CAPABILITIES = {
   'sales.write': ['PPCP', 'COMERCIAL'],
   /** Aprovar ou reprovar OV (reserva estoque e emite OPs). */
   'sales.approve': ['PPCP'],
+  /** Aprovar ou reprovar reposição de refugo. */
+  'replacements.decide': ['PPCP'],
+  /** Indicadores de qualidade (retrabalho, refugo, FPY). */
+  'quality.read': ['PPCP', 'COMERCIAL', 'RH', 'ENGENHARIA', 'PRODUCAO'],
   'orders.read': ['PPCP', 'COMERCIAL', 'LOGISTICA', 'PRODUCAO', 'COMPRAS', 'ENGENHARIA'],
   'orders.write': ['PPCP'],
   'orders.export': ['PPCP', 'COMERCIAL'],
