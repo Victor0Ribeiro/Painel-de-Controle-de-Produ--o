@@ -14,7 +14,8 @@
     "admin:create": "node --env-file-if-exists=.env server/admin.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "storage:setup": "node --env-file-if-exists=.env server/storage-setup.ts"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

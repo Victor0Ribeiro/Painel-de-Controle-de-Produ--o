@@ -12,17 +12,17 @@ describe('cadastro de itens', () => {
 
   it('cria e atualiza item preservando o estoque quando não informado', async () => {
     const db = await emptyDb();
-    const created = await createItem(db, { code: ' 777 ', description: 'Teste', type: 'COMPRADO', unit: 'un', stock: 10 });
-    expect(created.code).toBe('777');
-    const updated = await updateItem(db, created.id, { code: '777', description: 'Teste 2', type: 'COMPRADO', unit: 'un' });
+    const created = await createItem(db, { code: ' 777777 ', description: 'Teste', type: 'COMPRADO', unit: 'un', stock: 10 });
+    expect(created.code).toBe('777777');
+    const updated = await updateItem(db, created.id, { code: '777777', description: 'Teste 2', type: 'COMPRADO', unit: 'un' });
     expect(updated.description).toBe('Teste 2');
     expect(updated.stock).toBe(10);
   });
 
   it('rejeita código duplicado', async () => {
     const db = await emptyDb();
-    await createItem(db, { code: 'A', description: 'a', type: 'COMPRADO', unit: 'un' });
-    await expect(createItem(db, { code: 'A', description: 'b', type: 'COMPRADO', unit: 'un' })).rejects.toMatchObject({ code: '23505' });
+    await createItem(db, { code: '555555', description: 'a', type: 'COMPRADO', unit: 'un' });
+    await expect(createItem(db, { code: '555555', description: 'b', type: 'COMPRADO', unit: 'un' })).rejects.toMatchObject({ code: '23505' });
   });
 });
 

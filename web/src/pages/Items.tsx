@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { ItemDetail, ItemSummary } from '../../../server/domain/items.ts';
+import type { Finish, ItemDetail, ItemSummary } from '../../../server/domain/items.ts';
+import { FinishFields, MANUFACTURED_TYPES } from '../components/FinishFields.tsx';
 import { api, qs } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
 import { attempt, Empty, ErrorBox, Field, Loading, Modal, PageHeader, TypeTag, useLoad } from '../components/ui.tsx';
@@ -66,15 +67,25 @@ export default function Items() {
 
 function NewItemModal({ onClose, onCreated }: { onClose: () => void; onCreated: (item: ItemDetail) => void }) {
   const [form, setForm] = useState({ code: '', description: '', type: 'ACABADO', unit: 'un', stock: '0' });
+  const [finish, setFinish] = useState<{ finish: Finish; paintId: number | null }>({ finish: 'SEM', paintId: null });
+  const produced = MANUFACTURED_TYPES.includes(form.type);
+  // Suggests the next free code; it can be changed.
+  useEffect(() => {
+    api.get<{ code: string }>('/items/next-code').then(({ code }) => setForm((f) => (f.code ? f : { ...f, code }))).catch(() => undefined);
+  }, []);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const save = async () => {
-    const item = await attempt(() => api.post<ItemDetail>('/items', { ...form, stock: Number(form.stock.replace(',', '.')) || 0 }), 'Item cadastrado');
+    const body = { ...form, stock: Number(form.stock.replace(',', '.')) || 0, ...(produced ? finish : { finish: null, paintId: null }) };
+    const item = await attempt(() => api.post<ItemDetail>('/items', body), 'Item cadastrado');
     if (item) onCreated(item);
   };
   return (
     <Modal title="Novo item" onClose={onClose}>
       <div className="form-grid">
-        <Field label="Código"><input autoFocus className="input mono" value={form.code} onChange={set('code')} placeholder="000394" /></Field>
+        <Field label="Código" hint="6 números (sugerido o próximo livre)">
+          <input autoFocus className="input mono" inputMode="numeric" maxLength={6} value={form.code} placeholder="000394"
+            onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.replace(/\D/g, '') }))} />
+        </Field>
         <Field label="Unidade"><input className="input" value={form.unit} onChange={set('unit')} placeholder="un, kg, m, l" /></Field>
       </div>
       <Field label="Descrição"><input className="input" value={form.description} onChange={set('description')} /></Field>
@@ -86,6 +97,7 @@ function NewItemModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
         </Field>
         <Field label="Estoque inicial"><input className="input" inputMode="decimal" value={form.stock} onChange={set('stock')} /></Field>
       </div>
+      {produced && <FinishFields finish={finish.finish} paintId={finish.paintId} onChange={setFinish} />}
       <div className="modal-foot">
         <button type="button" className="btn" onClick={onClose}>Cancelar</button>
         <button type="button" className="btn btn-primary" onClick={() => void save()}>Cadastrar</button>

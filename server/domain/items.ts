@@ -6,6 +6,7 @@ export type ItemType = (typeof ITEM_TYPES)[number];
 
 /** Item types produced in-house: they have their own structure/routing and can spawn child orders. */
 export const MANUFACTURED_TYPES: readonly ItemType[] = ['ACABADO', 'FABRICADO'];
+const isManufacturedType = (type: ItemType): boolean => MANUFACTURED_TYPES.includes(type);
 
 const MAX_BOM_DEPTH = 20;
 
@@ -18,7 +19,18 @@ export interface Item {
   stock: number;
   active: number;
   created_at: string;
+  /** Only for produced items (ACABADO/FABRICADO); null otherwise. */
+  finish: Finish | null;
+  /** Paint of a PINTADA item. */
+  paint_id: number | null;
 }
+
+export const FINISHES = ['PINTADA', 'ZINCADA', 'OLEADA', 'SEM'] as const;
+export type Finish = (typeof FINISHES)[number];
+
+/** Item codes are exactly 6 digits (e.g. 000394). */
+export const ITEM_CODE_PATTERN = /^\d{6}$/;
+const ITEM_CODE_LENGTH = 6;
 
 export interface ItemSummary extends Item {
   bom_count: number;
@@ -58,6 +70,8 @@ export interface ItemDetail extends Item {
   bom: BomLine[];
   routing: RoutingStep[];
   used_in: Array<Pick<Item, 'id' | 'code' | 'description'> & { qty_per_unit: number }>;
+  paint_code: string | null;
+  paint_description: string | null;
 }
 
 export interface ItemInput {
@@ -67,6 +81,9 @@ export interface ItemInput {
   unit: string;
   stock?: number;
   active?: boolean;
+  /** Produced items default to 'SEM' (no finish). */
+  finish?: Finish | null;
+  paintId?: number | null;
 }
 
 export interface BomLineInput {
@@ -165,28 +182,62 @@ export async function getItem(db: Db, id: number): Promise<ItemDetail> {
      WHERE b.component_item_id = ? ORDER BY i.code`,
     id,
   );
-  return { ...item, bom: await getBom(db, id), routing: await getRouting(db, id), used_in: usedIn };
+  const paint = item.paint_id === null ? undefined
+    : await one<{ code: string; description: string }>(db, 'SELECT code, description FROM mrp.paints WHERE id = ?', item.paint_id);
+  return {
+    ...item, bom: await getBom(db, id), routing: await getRouting(db, id), used_in: usedIn,
+    paint_code: paint?.code ?? null, paint_description: paint?.description ?? null,
+  };
+}
+
+/**
+ * Checks the code and resolves finish/paint: produced items always have a finish (default SEM)
+ * and a paint exactly when painted; other items have neither.
+ */
+async function resolveItemInput(db: Db, input: ItemInput, current?: Item): Promise<{ code: string; finish: Finish | null; paintId: number | null }> {
+  const code = input.code.trim();
+  if (!ITEM_CODE_PATTERN.test(code)) throw badRequest('O código do item deve ter exatamente 6 números (ex.: 000394).');
+  if (!isManufacturedType(input.type)) {
+    if (input.finish && input.finish !== 'SEM') throw badRequest('Só itens fabricados ou acabados têm acabamento.');
+    return { code, finish: null, paintId: null };
+  }
+  const finish = input.finish ?? current?.finish ?? 'SEM';
+  if (finish !== 'PINTADA') return { code, finish, paintId: null };
+  const paintId = input.paintId ?? null;
+  if (paintId === null) throw badRequest('Escolha a tinta da peça pintada.');
+  const paint = await one<{ active: number }>(db, 'SELECT active FROM mrp.paints WHERE id = ?', paintId);
+  if (!paint) throw notFound('Tinta');
+  if (!paint.active && paintId !== current?.paint_id) throw badRequest('Esta tinta está desativada.');
+  return { code, finish, paintId };
 }
 
 export async function createItem(db: Db, input: ItemInput): Promise<ItemDetail> {
+  const { code, finish, paintId } = await resolveItemInput(db, input);
   const id = await insert(
     db,
-    'INSERT INTO mrp.items (code, description, type, unit, stock, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    input.code.trim(), input.description.trim(), input.type, input.unit.trim(),
-    input.stock ?? 0, input.active === false ? 0 : 1, nowStamp(),
+    'INSERT INTO mrp.items (code, description, type, unit, stock, active, created_at, finish, paint_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    code, input.description.trim(), input.type, input.unit.trim(),
+    input.stock ?? 0, input.active === false ? 0 : 1, nowStamp(), finish, paintId,
   );
   return getItem(db, id);
 }
 
 export async function updateItem(db: Db, id: number, input: ItemInput): Promise<ItemDetail> {
   const current = await getItemRow(db, id);
+  const { code, finish, paintId } = await resolveItemInput(db, input, current);
   await run(
     db,
-    'UPDATE mrp.items SET code = ?, description = ?, type = ?, unit = ?, stock = ?, active = ? WHERE id = ?',
-    input.code.trim(), input.description.trim(), input.type, input.unit.trim(),
-    input.stock ?? current.stock, input.active === false ? 0 : 1, id,
+    'UPDATE mrp.items SET code = ?, description = ?, type = ?, unit = ?, stock = ?, active = ?, finish = ?, paint_id = ? WHERE id = ?',
+    code, input.description.trim(), input.type, input.unit.trim(),
+    input.stock ?? current.stock, input.active === false ? 0 : 1, finish, paintId, id,
   );
   return getItem(db, id);
+}
+
+/** Next free code: highest numeric code + 1, padded to 6 digits. */
+export async function nextItemCode(db: Db): Promise<string> {
+  const row = await one<{ max: number | null }>(db, "SELECT MAX(code::integer) AS max FROM mrp.items WHERE code ~ '^[0-9]{6}$'");
+  return String((row?.max ?? 0) + 1).padStart(ITEM_CODE_LENGTH, '0');
 }
 
 /** True when `ancestorId` appears in the structure below `itemId` (or is the item itself). */

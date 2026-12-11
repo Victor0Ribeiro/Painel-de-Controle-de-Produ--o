@@ -4,15 +4,18 @@ import { join } from 'node:path';
 import { authRoutes, requireAuth, requirePermission as need, resolveSessionSecret, type LoginLimiter } from './auth.ts';
 import type { Db } from './db.ts';
 import { AppError, todayStamp } from './domain/common.ts';
+import * as drawings from './domain/drawings.ts';
 import * as exec from './domain/execution.ts';
 import * as exporter from './domain/export.ts';
 import * as items from './domain/items.ts';
 import * as orders from './domain/orders.ts';
+import * as paints from './domain/paints.ts';
 import * as queue from './domain/queue.ts';
 import * as reports from './domain/reports.ts';
 import * as resources from './domain/resources.ts';
 import * as stock from './domain/stock.ts';
 import { peopleRoutes } from './people-routes.ts';
+import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
 import * as v from './validation.ts';
 
 /*
@@ -23,12 +26,21 @@ import * as v from './validation.ts';
 const paramId = (req: Request, name = 'id'): number => v.parse(v.idParam, req.params[name]);
 const queryText = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 
-function itemRoutes(db: Db): express.Router {
+function itemRoutes(db: Db, storage: FileStorage): express.Router {
   const r = express.Router();
   const read = need('items.read');
   const write = need('items.write');
+  const drawingsWrite = need('drawings.write');
   r.get('/', read, async (req, res) => { res.json(await items.listItems(db, { q: queryText(req.query.q), type: queryText(req.query.type) })); });
+  r.get('/next-code', write, async (_req, res) => { res.json({ code: await items.nextItemCode(db) }); });
   r.post('/', write, async (req, res) => { res.status(201).json(await items.createItem(db, v.parse(v.itemSchema, req.body))); });
+  r.get('/:id/drawings', read, async (req, res) => { res.json(await drawings.listDrawings(db, paramId(req))); });
+  r.post('/:id/drawings/upload', drawingsWrite, async (req, res) => {
+    res.json(await drawings.requestUpload(db, storage, paramId(req), v.parse(v.uploadRequestSchema, req.body)));
+  });
+  r.post('/:id/drawings', drawingsWrite, async (req, res) => {
+    res.status(201).json(await drawings.addRevision(db, storage, paramId(req), v.parse(v.revisionSchema, req.body)));
+  });
   r.get('/:id', read, async (req, res) => { res.json(await items.getItem(db, paramId(req))); });
   r.put('/:id', write, async (req, res) => { res.json(await items.updateItem(db, paramId(req), v.parse(v.itemSchema, req.body))); });
   r.put('/:id/bom', write, async (req, res) => { res.json(await items.setBom(db, paramId(req), v.parse(v.bomSchema, req.body).lines)); });
@@ -123,6 +135,20 @@ function queueRoutes(db: Db): express.Router {
   return r;
 }
 
+/** Paints for painted items, and links to drawing files. */
+function catalogRoutes(db: Db, storage: FileStorage): express.Router {
+  const r = express.Router();
+  const write = need('paints.write');
+  r.get('/paints', need('items.read'), async (_req, res) => { res.json(await paints.listPaints(db)); });
+  r.post('/paints', write, async (req, res) => { res.status(201).json(await paints.createPaint(db, v.parse(v.paintSchema, req.body))); });
+  r.put('/paints/:id', write, async (req, res) => { res.json(await paints.updatePaint(db, paramId(req), v.parse(v.paintSchema, req.body))); });
+  // Opens the file: redirects to a short-lived signed link.
+  r.get('/drawing-revisions/:id/file', need('items.read'), async (req, res) => {
+    res.redirect(302, await drawings.revisionUrl(db, storage, paramId(req)));
+  });
+  return r;
+}
+
 function reportRoutes(db: Db): express.Router {
   const r = express.Router();
   const read = need('reports.read');
@@ -179,23 +205,31 @@ export interface AppOptions {
   staticDir?: string;
   sessionSecret?: string;
   limiter?: LoginLimiter;
+  /** Drawing files; default: Supabase Storage when configured, else a local folder. */
+  storage?: FileStorage;
 }
+
+const DEFAULT_UPLOADS_DIR = join(process.cwd(), 'data', 'uploads');
 
 /** The dashv2 workbook import is the only request allowed to carry a large body. */
 const IMPORT_BODY_LIMIT = '8mb';
 
 export function createApp(db: Db, options: AppOptions = {}): express.Express {
   const secret = options.sessionSecret ?? resolveSessionSecret();
+  const storage = options.storage ?? storageFromEnv(secret, process.env.UPLOADS_DIR ?? DEFAULT_UPLOADS_DIR);
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(securityHeaders);
+  // Local file links are signed, so they work without the session cookie (like Supabase's).
+  if (storage instanceof LocalStorage) app.use('/api/files', storage.routes());
   app.use('/api/people/import', express.json({ limit: IMPORT_BODY_LIMIT }));
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api/auth', authRoutes(db, secret, options.limiter));
   app.use('/api', requireAuth(db, secret));
-  app.use('/api/items', itemRoutes(db));
+  app.use('/api/items', itemRoutes(db, storage));
+  app.use('/api', catalogRoutes(db, storage));
   app.use('/api/orders', orderRoutes(db));
   app.use('/api/operations', operationRoutes(db));
   app.use('/api/queues', queueRoutes(db));

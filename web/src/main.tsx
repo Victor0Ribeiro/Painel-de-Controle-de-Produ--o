@@ -16,6 +16,7 @@ import OrderDetail from './pages/OrderDetail.tsx';
 import OrderNew from './pages/OrderNew.tsx';
 import OrderPrint from './pages/OrderPrint.tsx';
 import Orders from './pages/Orders.tsx';
+import Paints from './pages/Paints.tsx';
 import People from './pages/People.tsx';
 import Picking from './pages/Picking.tsx';
 import Production from './pages/Production.tsx';
@@ -44,6 +45,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
       { to: '/', label: 'Painel', short: 'Painel', icon: 'dashboard', end: true, access: 'reports.read', element: <Dashboard /> },
       { to: '/ordens', label: 'Ordens de produção', short: 'Ordens', icon: 'orders', access: 'orders.read', element: <Orders /> },
       { to: '/roteiros', label: 'Roteiros de item', icon: 'routing', access: 'items.read', element: <Items /> },
+      { to: '/tintas', label: 'Tintas', icon: 'brush', access: 'paints.write', element: <Paints /> },
     ],
   },
   {

@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts';
 import { all, badRequest, conflict, insert, lockOrder, logEvent, notFound, nowStamp, one, run, todayStamp, tx } from './common.ts';
+import { orderDrawings, snapshotOrderDrawings, type OrderDrawing } from './drawings.ts';
 import { getBom, getItemRow, getRouting, MANUFACTURED_TYPES, type Item } from './items.ts';
 import { assignOperation, type AssignmentInput } from './queue.ts';
 
@@ -153,6 +154,8 @@ export interface OrderDetail extends OrderRow {
   materials: OrderMaterial[];
   operations: OrderOperation[];
   children: OrderRow[];
+  /** Drawing revisions current when the order was created. */
+  drawings: OrderDrawing[];
   events: Array<{ id: number; type: string; message: string; created_at: string; operator_name: string | null; actor: string | null }>;
 }
 
@@ -284,6 +287,7 @@ async function insertOrder(db: Db, preview: OrderPreview, input: CreateOrderInpu
       (m.routing_step_id !== null ? byStep.get(m.routing_step_id) : undefined) ?? fallbackOperation,
     );
   }
+  await snapshotOrderDrawings(db, orderId, preview.item.id);
   const parentNote = parentId === null ? '' : ' (OP filha)';
   await logEvent(db, { orderId, type: 'EMISSAO', message: `${number} emitida: ${preview.quantity} ${preview.item.unit} de ${preview.item.code}${parentNote}` });
   for (const child of preview.children) await insertOrder(db, child, input, orderId);
@@ -417,6 +421,7 @@ export async function getOrder(db: Db, id: number): Promise<OrderDetail> {
   );
   return {
     ...row, materials, operations: await getOperations(db, id), children: await listOrders(db, { parentId: id }), events,
+    drawings: await orderDrawings(db, id),
   };
 }
 

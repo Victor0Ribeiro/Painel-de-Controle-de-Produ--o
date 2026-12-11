@@ -45,7 +45,7 @@ describe('geração de OP', () => {
 
   it('material sem etapa definida vai para a primeira etapa de produção', async () => {
     const db = await seededDb();
-    const product = await createItem(db, { code: 'T1', description: 'Teste', type: 'ACABADO', unit: 'un' });
+    const product = await createItem(db, { code: '888888', description: 'Teste', type: 'ACABADO', unit: 'un' });
     await setItemProcess(db, product.id, {
       steps: [{ processId: await processId(db, 'DOBRA'), materials: [] }, { processId: await processId(db, 'SOLDA'), materials: [] }],
       unassigned: [{ componentItemId: await itemId(db, '001295'), qtyPerUnit: 2 }],

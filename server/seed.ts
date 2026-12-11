@@ -3,6 +3,7 @@ import { one, todayStamp, tx } from './domain/common.ts';
 import { pickAll, startOperation } from './domain/execution.ts';
 import { createItem, setItemProcess, type ItemInput } from './domain/items.ts';
 import { createOrder } from './domain/orders.ts';
+import { createPaint } from './domain/paints.ts';
 import { createPerson } from './domain/people.ts';
 import { createWorkstation, getProcessByCode, type WorkstationKind } from './domain/resources.ts';
 import type { Role } from './permissions.ts';
@@ -54,6 +55,9 @@ const ITEMS: ItemInput[] = [
   { code: '001775', description: 'Caixa de madeira 1600x800', type: 'EMBALAGEM', unit: 'un', stock: 40 },
 ];
 
+/** The example finished bench is painted with P27; the other produced items have no finish. */
+const PAINTED_ITEM = '000394';
+
 /** Office examples logging in by badge too (registration, name, sector, roles). */
 const STAFF: Array<[string, string, string, Role[]]> = [
   ['9001', 'Paula', 'PPCP', ['PPCP']],
@@ -90,7 +94,11 @@ async function seedMasterData(db: Db): Promise<{ ws: Map<string, number>; op: Ma
   for (const [registration, name, sector, roles] of STAFF) {
     await createPerson(db, { registration, name, shift: null, processId: null, email: null, active: true, sectorId: await sectorId(sector), roles }, secret);
   }
-  for (const input of ITEMS) item.set(input.code, (await createItem(db, input)).id);
+  const p27 = await createPaint(db, { code: 'P27', description: 'Tinta pó cinza de alta dureza', active: true });
+  for (const input of ITEMS) {
+    const painted = input.code === PAINTED_ITEM ? { finish: 'PINTADA' as const, paintId: p27.id } : {};
+    item.set(input.code, (await createItem(db, { ...input, ...painted })).id);
+  }
 
   const id = (code: string): number => item.get(code) ?? 0;
   const use = (code: string, qtyPerUnit: number) => ({ componentItemId: id(code), qtyPerUnit });

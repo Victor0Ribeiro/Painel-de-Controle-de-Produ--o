@@ -21,6 +21,10 @@ export const CAPABILITIES = {
   'people.dashboard': ['PPCP', 'RH', 'TI'],
   'items.read': ALL,
   'items.write': ['PPCP', 'COMERCIAL', 'ENGENHARIA'],
+  /** Enviar desenhos técnicos e novas revisões (ver é items.read). */
+  'drawings.write': ['PPCP', 'ENGENHARIA'],
+  /** Cadastro de tintas (código P27 + descrição). */
+  'paints.write': ['PPCP', 'ENGENHARIA'],
   'orders.read': ['PPCP', 'COMERCIAL', 'LOGISTICA', 'PRODUCAO', 'COMPRAS', 'ENGENHARIA'],
   'orders.write': ['PPCP'],
   'orders.export': ['PPCP', 'COMERCIAL'],

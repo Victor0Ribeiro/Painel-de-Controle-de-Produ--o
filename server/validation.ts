@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { badRequest } from './domain/common.ts';
-import { ITEM_TYPES } from './domain/items.ts';
+import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
+import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ROLES } from './permissions.ts';
 
@@ -12,12 +13,35 @@ const text = (max: number) => z.string().trim().max(max);
 export const idParam = id;
 
 export const itemSchema = z.object({
-  code: text(30).min(1, 'Código obrigatório'),
+  code: text(6).regex(ITEM_CODE_PATTERN, 'O código deve ter exatamente 6 números (ex.: 000394)'),
   description: text(200).min(1, 'Descrição obrigatória'),
   type: z.enum(ITEM_TYPES),
   unit: text(10).min(1, 'Unidade obrigatória'),
   stock: z.number().finite().optional(),
   active: z.boolean().optional(),
+  finish: z.enum(FINISHES).nullable().optional(),
+  paintId: optionalId,
+});
+
+export const paintSchema = z.object({
+  code: text(20).min(1, 'Código da tinta obrigatório (ex.: P27)'),
+  description: text(200).min(1, 'Descrição obrigatória'),
+  active: z.boolean(),
+});
+
+export const uploadRequestSchema = z.object({
+  contentType: text(100).min(1),
+  size: z.number().int().positive().max(MAX_DRAWING_BYTES, 'O arquivo precisa ter até 20 MB'),
+});
+
+export const revisionSchema = z.object({
+  drawingId: optionalId,
+  kind: z.enum(DRAWING_KINDS).optional(),
+  processId: optionalId,
+  title: text(120).optional(),
+  path: text(200).min(1),
+  fileName: text(200).min(1),
+  notes: text(300).nullable().optional(),
 });
 
 export const bomSchema = z.object({

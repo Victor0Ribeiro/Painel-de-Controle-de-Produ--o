@@ -23,7 +23,7 @@ describe('API', () => {
     const { api } = await setup();
     const res = await api.post('/api/items').send({ code: '', description: 'x', type: 'COMPRADO', unit: 'un' });
     expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/Código obrigatório/);
+    expect(res.body.error).toMatch(/exatamente 6 números/);
     expect((await api.get('/api/items/abc')).status).toBe(400);
     expect((await api.get('/api/items/99999')).status).toBe(404);
   });

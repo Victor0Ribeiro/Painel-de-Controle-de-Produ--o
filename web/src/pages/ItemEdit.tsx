@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import type { BomLine, ExplosionNode, Item, ItemDetail } from '../../../server/domain/items.ts';
+import type { BomLine, ExplosionNode, Finish, Item, ItemDetail } from '../../../server/domain/items.ts';
+import { FinishFields, MANUFACTURED_TYPES } from '../components/FinishFields.tsx';
+import { FINISH_LABEL } from '../format.ts';
+import ItemDrawings from './ItemDrawings.tsx';
 import type { Process } from '../../../server/domain/resources.ts';
 import { api, qs } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
@@ -10,7 +13,7 @@ import { useResources, WorkstationSelect, type Resources } from '../resources.ts
 
 interface Mat { key: number; componentItemId: number; code: string; description: string; unit: string; type: string; qty: number; notes: string }
 interface Step { key: number; processId: number; workstationId: number | null; stdMinutes: number | null; instructions: string; materials: Mat[] }
-type Tab = 'roteiro' | 'dados' | 'arvore' | 'uso';
+type Tab = 'roteiro' | 'dados' | 'desenhos' | 'arvore' | 'uso';
 
 const MANUFACTURED = ['ACABADO', 'FABRICADO'];
 const UNASSIGNED = -1;
@@ -91,15 +94,18 @@ export default function ItemEdit() {
   };
 
   const tabs: Array<{ value: Tab; label: string }> = manufactured
-    ? [{ value: 'roteiro', label: 'Roteiro e materiais' }, { value: 'dados', label: 'Dados do item' }, { value: 'arvore', label: 'Árvore completa' }, { value: 'uso', label: 'Onde é usado' }]
-    : [{ value: 'dados', label: 'Dados do item' }, { value: 'uso', label: 'Onde é usado' }];
+    ? [{ value: 'roteiro', label: 'Roteiro e materiais' }, { value: 'dados', label: 'Dados do item' }, { value: 'desenhos', label: 'Desenhos' }, { value: 'arvore', label: 'Árvore completa' }, { value: 'uso', label: 'Onde é usado' }]
+    : [{ value: 'dados', label: 'Dados do item' }, { value: 'desenhos', label: 'Desenhos' }, { value: 'uso', label: 'Onde é usado' }];
+  const finishLabel = item.finish && item.finish !== 'SEM'
+    ? `${FINISH_LABEL[item.finish]}${item.paint_code ? ` ${item.paint_code} — ${item.paint_description ?? ''}` : ''}`
+    : null;
 
   return (
     <>
       <PageHeader
         back={{ to: '/roteiros', label: 'Roteiros de item' }}
         title={<span><span className="mono">{item.code}</span> — {item.description}</span>}
-        subtitle={<span className="row" style={{ gap: 8 }}><TypeTag type={item.type} /> estoque {fmtQty(item.stock)} {item.unit}</span>}
+        subtitle={<span className="row" style={{ gap: 8 }}><TypeTag type={item.type} /> estoque {fmtQty(item.stock)} {item.unit}{finishLabel && <> · {finishLabel}</>}</span>}
         actions={manufactured && <Link className="btn btn-primary" to={`/ordens/nova?item=${item.id}`}><Icon name="plus" size={16} /> Gerar OP</Link>}
       />
       <div className="page-tabs">
@@ -162,6 +168,7 @@ export default function ItemEdit() {
       )}
 
       {tab === 'dados' && <ItemDataForm item={item} onSaved={setData} />}
+      {tab === 'desenhos' && <ItemDrawings item={item} processes={res.processes} />}
       {tab === 'arvore' && <TreeTab itemId={item.id} unit={item.unit} />}
       {tab === 'uso' && (
         <section className="card">
@@ -326,18 +333,25 @@ function MaterialModal({ parentId, steps, processes, initialStepKey, mat, taken,
   );
 }
 
+const toDataForm = (item: ItemDetail) => ({
+  code: item.code, description: item.description, type: item.type as string, unit: item.unit, stock: String(item.stock), active: !!item.active,
+  finish: (item.finish ?? 'SEM') as Finish, paintId: item.paint_id,
+});
+
 function ItemDataForm({ item, onSaved }: { item: ItemDetail; onSaved: (i: ItemDetail) => void }) {
-  const [form, setForm] = useState({ code: item.code, description: item.description, type: item.type as string, unit: item.unit, stock: String(item.stock), active: !!item.active });
-  useEffect(() => setForm({ code: item.code, description: item.description, type: item.type, unit: item.unit, stock: String(item.stock), active: !!item.active }), [item]);
+  const [form, setForm] = useState(() => toDataForm(item));
+  useEffect(() => setForm(toDataForm(item)), [item]);
+  const produced = MANUFACTURED_TYPES.includes(form.type);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
   const save = async () => {
-    const updated = await attempt(() => api.put<ItemDetail>(`/items/${item.id}`, { ...form, stock: Number(form.stock.replace(',', '.')) || 0 }), 'Dados salvos');
+    const body = { ...form, stock: Number(form.stock.replace(',', '.')) || 0, finish: produced ? form.finish : null, paintId: produced ? form.paintId : null };
+    const updated = await attempt(() => api.put<ItemDetail>(`/items/${item.id}`, body), 'Dados salvos');
     if (updated) onSaved(updated);
   };
   return (
     <section className="card">
       <div className="form-grid">
-        <Field label="Código"><input className="input mono" value={form.code} onChange={(e) => set('code', e.target.value)} /></Field>
+        <Field label="Código" hint="6 números"><input className="input mono" inputMode="numeric" maxLength={6} value={form.code} onChange={(e) => set('code', e.target.value.replace(/\D/g, ''))} /></Field>
         <Field label="Unidade"><input className="input" value={form.unit} onChange={(e) => set('unit', e.target.value)} /></Field>
         <Field label="Tipo">
           <select className="input" value={form.type} onChange={(e) => set('type', e.target.value)}>
@@ -347,6 +361,7 @@ function ItemDataForm({ item, onSaved }: { item: ItemDetail; onSaved: (i: ItemDe
         <Field label="Saldo em estoque" hint="Ajuste de inventário"><input className="input" inputMode="decimal" value={form.stock} onChange={(e) => set('stock', e.target.value)} /></Field>
       </div>
       <div style={{ marginTop: 14 }}><Field label="Descrição"><input className="input" value={form.description} onChange={(e) => set('description', e.target.value)} /></Field></div>
+      {produced && <div style={{ marginTop: 14 }}><FinishFields finish={form.finish} paintId={form.paintId} onChange={(v) => setForm((f) => ({ ...f, ...v }))} /></div>}
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 16 }}>
         <label className="check"><input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} /> Item ativo</label>
         <button type="button" className="btn btn-primary" onClick={() => void save()}>Salvar dados</button>

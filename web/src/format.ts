@@ -30,6 +30,13 @@ export const WORKSTATION_KIND_LABEL: Record<string, string> = {
   POSTO: 'Posto',
 };
 
+export const FINISH_LABEL: Record<string, string> = {
+  SEM: 'Sem acabamento',
+  PINTADA: 'Pintada',
+  ZINCADA: 'Zincada',
+  OLEADA: 'Oleada',
+};
+
 /** Office staff have no shift (null or 0). */
 export const SHIFT_LABEL = (shift: number | null): string => (shift ? `${shift}º turno` : 'Sem turno');
 
