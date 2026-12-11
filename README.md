@@ -1,169 +1,171 @@
 # MRP Bancadas
 
-Plataforma web (PC e celular) para a fábrica: pedidos de venda, cadastro de itens com desenhos técnicos,
-roteiros, emissão de ordens de produção, separação no almoxarifado, linha de produção, sequência de trabalho
-por pessoa e avaliação de colaboradores.
+Esse é o sistema que eu fiz pra controlar a fábrica de bancadas, do pedido do cliente até a expedição.
+Roda no navegador do PC e no celular. A ideia é simples: ninguém mais precisa ficar perguntando "em que pé
+tá aquele pedido?". Tá tudo aqui.
 
-> Refatoração em andamento, por fases: o que foi combinado, o que está feito e o que falta fica em
-> [docs/PROGRESSO.md](docs/PROGRESSO.md).
+O fluxo:
 
-## Como rodar
+```
+Comercial lança o pedido (OV)
+   → PPCP aprova: reserva o que já tem no estoque e solta as OPs do que falta
+      → Compras vê o que precisa comprar e faz a OC
+      → Chão de fábrica aponta cada etapa pelo QR da OP (boas, retrabalho, refugo)
+         → refugo vira pedido de reposição, que o PPCP aprova ou não
+      → OP pronta vai pro estoque com etiqueta de endereço
+   → Logística expede o pedido
+```
 
-Requisito: **Node.js 24+**. Banco: **Supabase (Postgres)** em produção; sem `DATABASE_URL` o app usa um
-Postgres local embutido (PGlite, em `data/pglite`) — nada para instalar.
+O histórico de como cheguei até aqui (fases, decisões, o que falta) tá em [docs/PROGRESSO.md](docs/PROGRESSO.md).
+
+## Rodando na minha máquina
+
+Precisa do **Node.js 24+**. Em produção o banco é o **Supabase (Postgres)**. Sem `DATABASE_URL`, o app sobe
+com um Postgres embutido (PGlite, em `data/pglite`) e não precisa instalar nada.
 
 ```bash
 npm install
-npm run build     # gera o frontend em dist/
-npm start         # sobe em http://localhost:3000
+npm run build     # gera o front em dist/
+npm start         # http://localhost:3000
 ```
 
-Ao iniciar, o terminal mostra também o endereço para abrir **no celular** (mesma rede Wi-Fi),
-ex.: `http://192.168.x.x:3000`. Se o celular não abrir, libere a porta 3000 no Firewall do Windows.
+Quando sobe, o terminal mostra também o endereço pra abrir **no celular** (mesma rede Wi-Fi), tipo
+`http://192.168.x.x:3000`. Se o celular não abrir, libera a porta 3000 no Firewall do Windows.
 
-Desenvolvimento com recarga automática: `npm run dev` → abra http://localhost:5173.
+Pra desenvolver com recarga automática: `npm run dev` e abre http://localhost:5173.
 
-| Comando | O que faz |
+> ⚠️ Atenção: o meu `.env` aponta pro banco de **produção**. Pra testar sem medo, sobe assim:
+> `env -u DATABASE_URL PGLITE_DIR=/uma/pasta/temporaria node server/index.ts`
+
+| Comando | Pra quê |
 |---|---|
-| `npm test` | testes (domínio + API) |
-| `npm run test:coverage` | testes com cobertura |
-| `npm run typecheck` | checagem de tipos |
-| `npm run db:migrate` | cria/atualiza as tabelas (schema `mrp`) no banco configurado |
-| `npm run db:seed` | coloca os dados de exemplo **se o banco estiver vazio** |
-| `npm run admin:create` | cria ou atualiza o usuário **mestre** (acesso total) com `ADMIN_EMAIL`, `ADMIN_PASSWORD` e `ADMIN_NAME` (opcional) |
-| `npm run storage:setup` | cria no Supabase Storage o bucket privado `drawings` dos desenhos técnicos (uma vez) |
-| `npm run build:vercel` | gera o pacote de deploy da Vercel em `.vercel/output` |
+| `npm test` | roda os testes (regras + API) |
+| `npm run typecheck` | checa os tipos |
+| `npm run db:migrate` | cria/atualiza as tabelas (schema `mrp`) no banco do `.env` |
+| `npm run db:seed` | coloca dados de exemplo, **só se o banco estiver vazio** |
+| `npm run admin:create` | cria ou atualiza o usuário **mestre** (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`) |
+| `npm run storage:setup` | cria no Supabase o bucket privado dos desenhos (uma vez só) |
+| `npm run build:vercel` | monta o pacote de deploy da Vercel |
 
-Configuração em `.env` (copie de `.env.example`; o `.env` não vai para o git).
+As configurações ficam no `.env`. Copia do `.env.example`, porque o `.env` não vai pro git.
 
-## Login e perfis
+## Quem entra e o que vê
 
-- **Chão de fábrica** — número do crachá + **PIN**. **Escritório** — e-mail + senha.
-- PIN e senha provisórios são definidos em *Colaboradores* e trocados no primeiro acesso
-  ("Deixar para depois" volta a perguntar a cada login). Ficam só como *hash* (scrypt) no banco.
-- Cada pessoa tem um ou mais **perfis**, e o menu mostra só as telas que eles usam. O servidor confere a
-  permissão em toda requisição (esconder o menu é conveniência, não proteção).
+- **Chão de fábrica** entra com o **crachá + PIN**. **Escritório** entra com **e-mail + senha**.
+- PIN e senha começam provisórios (eu ou o RH definimos em *Colaboradores*) e a pessoa troca no primeiro acesso.
+- Cada pessoa tem um ou mais **perfis**, e o menu só mostra o que ela usa. O servidor confere a permissão em toda
+  chamada, então esconder o menu é só conforto, não é segurança.
 
-| Perfil | Principais acessos |
+| Perfil | O que faz |
 |---|---|
-| **Mestre** (dono) | tudo |
-| **PPCP** | tudo do dia a dia: pedidos, itens, OPs, sequência, separação, colaboradores |
-| **Comercial** | pedidos de venda e clientes, itens, painel e relatórios |
-| **Engenharia** | itens, roteiros, desenhos técnicos e tintas |
-| **Logística** | separação, estoque; vê pedidos e OPs |
-| **Produção** | linha de produção, "Meu posto", apontamentos |
-| **Compras** | vê pedidos, OPs e estoque |
+| **Mestre** (eu) | tudo |
+| **PPCP** | o coração: aprova pedido, emite OP, sequencia, decide reposição, compras |
+| **Comercial** | lança pedido e cliente, acompanha produção e indicadores |
+| **Engenharia** | itens, roteiros, desenhos e tintas |
+| **Compras** | sugestões, ordens de compra, fornecedores |
+| **Logística** | separação, recebimento de compra, expedição |
+| **Produção** | aponta as etapas (celular), linha de produção |
 | **RH / TI** | colaboradores, setores, avaliações |
 
-- **Líder de setor** (definido em *Colaboradores → Setores*) vê e avalia só as pessoas do próprio setor.
-- Cada ação (emitir, separar, iniciar, apontar, estornar…) fica registrada com quem estava logado.
+O **líder de setor** vê e avalia só o pessoal do setor dele. E tudo que alguém faz (emitir, separar, apontar,
+estornar, aprovar…) fica registrado com o nome de quem tava logado.
+
+## As telas
+
+**Vendas**
+- **Pedidos de venda.** O Comercial lança a OV (OV-000001…) com cliente, número do pedido do cliente, prazo e
+  produtos, sem preço. Salva como rascunho e, quando tá certo, *envia pro PPCP*.
+  O PPCP abre o pedido e vê, item por item, quanto tem livre no estoque e quanto vai ter que produzir.
+  - **Aprovar** reserva o estoque e já solta as OPs (com as filhas dos componentes) com o prazo do pedido.
+  - **Reprovar** exige motivo, e o Comercial vê o motivo no próprio pedido.
+- **Clientes.** Nome, CNPJ/CPF e cidade. Não deixa cadastrar o mesmo cliente duas vezes.
+- **Expedição.** Mostra os pedidos aprovados e quanto já tá pronto de cada item. Dá pra expedir em partes, com
+  NF e transportadora. Quando sai tudo, o pedido fica como *Expedida*.
+
+**Planejamento**
+- **Painel.** O resumo do dia: OPs por situação, atrasadas, carga por setor.
+- **Ordens de produção.** Busca (por OP, item, OV ou cliente), filtros, detalhe e impressão.
+  A **OP impressa em A4** tem:
+  - um bloco por etapa, com os materiais, o tempo estimado (min/un × quantidade) e um **QR**;
+  - o desenho no verso.
+
+  Quando a OP termina, imprime a **etiqueta de endereço**. A numeração é contínua (OP-000001…), não zera no ano.
+- **Roteiros de item.** Cadastro do item (código de 6 números, o sistema sugere o próximo), acabamento e tinta,
+  estrutura de materiais, sequência de processos e **desenhos técnicos com revisão** (A, B, C…).
+  A OP guarda a revisão que valia quando foi emitida.
+- **Reposição de refugo.** Todo refugo apontado cai aqui. O PPCP aprova (sai uma OP de reposição, prioridade alta,
+  ligada ao mesmo pedido) ou reprova (o Comercial fica sabendo).
+- **Tintas.** Código e descrição (ex.: P27 — tinta pó cinza).
+
+**Compras**
+- **Compras.** Três abas:
+  - *Sugestões* calcula a falta: reservado + estoque de segurança − estoque − o que já tá comprado. Marca os itens,
+    escolhe o fornecedor e gera a OC (OC-000001…). Cada linha fica ligada às OVs que precisam dela. Peça fabricada
+    abaixo do mínimo vira sugestão de **OP de estoque de segurança**.
+  - *Ordens de compra* mostra as OCs, com recebimento parcial ou total entrando direto no estoque.
+  - *Parâmetros* é onde fica o estoque de segurança e o fornecedor padrão de cada item.
+- **Fornecedores.** O cadastro básico.
+
+**Chão de fábrica**
+- **Ler QR da etapa.** O operador aponta o celular pro QR da OP e cai direto no apontamento. A câmera normal do
+  celular também abre o link, e dá pra digitar o código da etapa.
+- **Apontamento.** Informa quantas peças ficaram **boas**, quantas foram de **retrabalho** e quantas viraram
+  **refugo**, e pode apontar aos poucos. A etapa seguinte libera assim que a anterior entrega alguma peça boa,
+  e só aceita até o que chegou nela.
+- **Almoxarifado.** Separação por OP, com baixa no estoque.
+- **Estoque.** Saldo, reservado (das OPs e dos pedidos aprovados), disponível, separado e a produzir.
+- **Linha de produção**, **Sequência por pessoa** e **Meu posto**: o quadro por setor, a fila de cada um e a tela
+  grandona do operador.
+
+**Gestão**
+- **Indicadores de qualidade.** FPY, % de retrabalho e % de refugo no período, com a pizza das peças e as tabelas
+  por processo, por pessoa e por item. Tudo sai dos apontamentos.
+- **Histórico**, **Colaboradores** (pessoas, setores, líderes, perfis, importação da planilha),
+  **Avaliações** (notas de 0 a 10 por habilidade) e **Postos e máquinas**.
+
+## Regras que o sistema segura sozinho
+
+1. **Etapa não pula etapa.** Só começa quando a anterior já entregou peça, e nunca aponta mais do que chegou.
+2. **Material antes.** A etapa só começa com o material dela separado.
+3. **A OP conclui sozinha** quando a última etapa fecha tudo o que chegou nela. O que entra no estoque é o que saiu
+   bom (boas + retrabalho), não a quantidade original.
+4. **Refugo não some.** Baixa na hora e abre um pedido de reposição pro PPCP.
+5. **Estorno** só da última etapa apontada, e não deixa estornar se a reposição daquele refugo já foi decidida.
+6. **Pedido aprovado** só é cancelado pelo PPCP e só se nenhuma OP dele começou. Aí as OPs são canceladas junto.
+7. **Expedição** só leva o que tá reservado ou foi produzido pro pedido, nunca o estoque de outro cliente.
 
 ## Supabase e Vercel
 
-- As tabelas ficam no schema **`mrp`**, isolado do resto do banco e **fora da API pública** do Supabase
-  (só o servidor do MRP acessa, pela `DATABASE_URL`).
-- Deploy: `vercel.json` roda `npm run build:vercel`, que gera o site estático + uma função `/api` (Express).
-- Variáveis na Vercel: `DATABASE_URL` (Supabase *Transaction pooler*, porta 6543), `SESSION_SECRET`, `APP_TZ`,
-  `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (desenhos técnicos). Variável nova só vale após um novo deploy.
-- **Desenhos técnicos** ficam no Supabase Storage (bucket privado `drawings`): o navegador envia o arquivo direto
-  por um link assinado e curto; para ver, o servidor gera outro link assinado. Sem as chaves, só os desenhos
-  ficam indisponíveis. Rodando local sem as chaves, os arquivos vão para `data/uploads`.
-- Antes do primeiro deploy: `npm run db:migrate`, `npm run db:seed` (opcional), `npm run admin:create` e
-  `npm run storage:setup` apontando para o Supabase.
-- Publicar: `npm run build:vercel` e `npx vercel deploy --prebuilt --prod`. Antes de migrar produção,
-  faça backup do schema `mrp` (cópia em `data/backups/`, fora do git).
+- As tabelas ficam no schema **`mrp`**, separado do resto e fora da API pública do Supabase. Só o servidor acessa.
+- Na Vercel preciso destas variáveis: `DATABASE_URL` (Transaction pooler, porta 6543), `SESSION_SECRET`, `APP_TZ`,
+  `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (desenhos). Variável nova só vale depois de um deploy novo.
+- Os **desenhos** ficam no Supabase Storage (bucket privado `drawings`). O navegador manda o arquivo direto por um
+  link assinado e curto. Sem as chaves, só os desenhos ficam fora; o resto funciona.
+- Pra publicar: `npm run build:vercel` e depois `npx vercel deploy --prebuilt --prod`.
+- **Antes de migrar produção, sempre**: backup do schema `mrp` (vai pra `data/backups/`, fora do git) e um ensaio
+  da migração numa transação desfeita.
 
-## Telas
+## Exportar ordens
 
-| Aba | Para quê |
-|---|---|
-| **Pedidos de venda** | o Comercial lança a OV (OV-000001…): cliente, pedido do cliente, prazo, produtos acabados e quantidades, sem preço. Rascunho → *Enviar ao PPCP* (trava a edição) → aprovação na próxima fase; cancelável até ser aprovado |
-| **Clientes** | nome, CNPJ/CPF e cidade; nome e documento não se repetem |
-| **Painel** | resumo: OPs por situação, atrasadas, carga por setor, o que está em andamento |
-| **Ordens de produção** | busca, filtro por situação e período (emissão/entrega/conclusão), detalhe e impressão da OP |
-| **Nova OP** | escolhe o item → consumo calculado (qtd/un × qtd), etapas do roteiro com posto e operador(es) |
-| **Roteiros de item** | cadastro do item (código de **6 números**, sugerido automaticamente), acabamento (pintada/zincada/oleada/sem) e tinta, estrutura de materiais (multinível), sequência de processos e **desenhos técnicos** (por processo ou do item final, com revisões A, B, C…; a OP guarda a revisão vigente) |
-| **Tintas** | código (ex.: P27) e descrição das tintas das peças pintadas |
-| **Almoxarifado** | lista de separação por OP, baixa de estoque, concluir separação |
-| **Estoque** | saldo de cada item: em estoque, reservado, disponível, separado, total e a produzir; filtro por tipo, nome/número e situação |
-| **Linha de produção** | quadro por setor (corte, dobra, solda, …) com iniciar/concluir |
-| **Sequência por pessoa** | fila de cada operador: busca, reordenar (arrastar ou setas), transferir |
-| **Histórico** | o que passou por cada setor/posto/pessoa num intervalo de datas |
-| **Meu posto** | tela do operador no celular: próxima tarefa com botões grandes |
-| **Colaboradores** | pessoas (matrícula, turno, setor, perfis, PIN/senha), setores com líder, habilidades e importação da planilha |
-| **Avaliações** | notas de 0 a 10 por habilidade; compara a pessoa com o time do líder e com o setor |
-| **Postos e máquinas** | máquinas, bancadas e cabines de cada processo |
+Em **Ordens de produção**, o botão **Exportar** gera:
+- uma **planilha Excel** com as abas *Ordens*, *Etapas* e *Materiais*;
+- ou as **fichas pra imprimir / salvar em PDF**.
 
-## Exportação de ordens
+Sem marcar nada, sai tudo do filtro atual. Marcando, só as selecionadas.
 
-Em **Ordens de produção** (ou no detalhe de uma OP), botão **Exportar**:
-
-- **Planilha Excel (.xlsx)** com 3 abas — *Ordens*, *Etapas* (posto, operadores com matrícula, início/fim, minutos)
-  e *Materiais* (necessário × separado). Datas vêm como data do Excel, com filtro e cabeçalho congelado.
-- **Fichas para imprimir / PDF** — uma ficha por página; no diálogo de impressão escolha "Salvar como PDF".
-
-Sem seleção, exporta todas as OPs do filtro atual (aba + busca + período); marcando as caixas, só as selecionadas.
-Pela API: `GET /api/orders/export.xlsx?ids=1,2,3` (ou os mesmos filtros de `/api/orders`).
-
-## Regras de apontamento
-
-Verificadas no servidor (a tela só mostra o motivo do bloqueio):
-
-1. **Não pula etapa** — uma etapa de produção só inicia/aponta se todas as anteriores estiverem concluídas.
-2. **Material separado** — a etapa só inicia se todo o material consumido *nela* já foi separado.
-3. **Quantidade total** — o apontamento é sempre da quantidade total da OP; não há apontamento parcial.
-4. **Iniciar → Apontar** — a etapa precisa ser iniciada antes de ser apontada (registra o tempo).
-5. **Estorno** só da última etapa apontada.
-6. **Separação** é por material, inteira, e exige saldo em estoque. Ela corre **em paralelo** à produção
-   (separa-se o material de cada etapa antes dela) e conclui sozinha quando tudo foi separado.
-   Desfazer a separação só é possível enquanto a etapa que consome o material não começou.
-
-## Material por etapa
-
-No roteiro do item, cada material fica dentro da etapa em que é consumido (ex.: chapa → Corte, tinta → Pintura,
-caixa → Embalagem). Na OP, cada material herda a etapa. Material sem etapa vai para a 1ª etapa de produção.
-Roteiro e materiais são salvos juntos (`PUT /api/items/:id/process`).
-
-## Regras principais
-
-- Itens **Produto acabado** e **Fabricado** recebem OP; os demais (matéria-prima, comprado, insumo, embalagem) são consumidos.
-- Ao emitir a OP: materiais = estrutura × quantidade; etapas = roteiro + **Separação** no início
-  (se há materiais) + **Endereçamento** no fim (OP principal). Componentes fabricados geram **OPs filhas** (opcional).
-- Cada operador atribuído recebe a etapa no **fim da sua fila**; a ordem pode ser alterada em "Sequência por pessoa".
-- Situação da OP é calculada pelas etapas: Aberta → Em separação → Em produção → Concluída (ou Cancelada).
-- Separação baixa o estoque do material; conclusão da OP soma o produto no estoque; estorno desfaz.
-- Endereçamento exige o endereço de armazenagem (ex.: `A-03-02`).
-- Cancelar uma OP devolve ao estoque o material que já tinha sido separado para ela.
-
-## Como o estoque é calculado
-
-Considera apenas OPs em aberto (aberta, em separação, em produção).
-
-| Coluna | Cálculo |
-|---|---|
-| Em estoque | saldo no almoxarifado (a separação já baixa o saldo) |
-| Reservado | Σ (necessário − separado) dos materiais das OPs em aberto |
-| Disponível | em estoque − reservado — negativo = **falta** |
-| Separado | Σ separado das OPs em aberto (material já na produção) |
-| Total | em estoque + separado |
-| A produzir | Σ quantidade das OPs em aberto do próprio item |
-
-## Estrutura
+## Como o código tá organizado
 
 ```
-db/migrations/      schema `mrp` em SQL, aplicado em ordem por `npm run db:migrate`
-server/            API Express + Postgres (Supabase; PGlite no local e nos testes)
-  domain/          regras: items, orders, execution, queue, stock, sales, people, drawings, paints…
-  app.ts           rotas /api/* (+ people-routes.ts, sales-routes.ts)
-  permissions.ts   perfis e o que cada um pode fazer
-  storage.ts       arquivos dos desenhos (Supabase Storage ou pasta local)
-  validation.ts    validação de entrada (zod)
-  seed.ts          dados de exemplo (item 000394 e afins)
-web/src/           React + Vite
-  pages/           uma tela por aba
-tests/             vitest (domínio e API)
-docs/PROGRESSO.md  andamento da refatoração por fases
+db/migrations/      o schema mrp, em SQL, aplicado em ordem pelo db:migrate
+server/             API Express + Postgres (Supabase; PGlite local e nos testes)
+  domain/           as regras: sales, orders, execution, quality, purchasing, shipping, stock, items, people…
+  *-routes.ts       as rotas /api/* separadas por assunto
+  permissions.ts    o que cada perfil pode fazer
+  storage.ts        arquivos dos desenhos (Supabase Storage ou pasta local)
+web/src/            React + Vite, uma página por tela
+tests/              vitest (regras e API)
+docs/PROGRESSO.md   o diário da refatoração
 ```
 
-Integração futura com o MRP: toda a operação passa pela API REST em `/api` (itens, OPs, operações, filas),
-então um conector pode importar itens/estruturas e exportar apontamentos sem mexer nas telas.
+Tudo passa pela API em `/api`. Se um dia eu quiser ligar isso com outro sistema (ERP, nota fiscal),
+dá pra fazer um conector sem mexer nas telas.
