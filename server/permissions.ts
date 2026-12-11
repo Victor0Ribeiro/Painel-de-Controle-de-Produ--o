@@ -35,6 +35,15 @@ export const CAPABILITIES = {
   'replacements.decide': ['PPCP'],
   /** Indicadores de qualidade (retrabalho, refugo, FPY). */
   'quality.read': ['PPCP', 'COMERCIAL', 'RH', 'ENGENHARIA', 'PRODUCAO'],
+  /** Ver compras (sugestões, OC, fornecedores). */
+  'purchases.read': ['PPCP', 'COMPRAS', 'LOGISTICA'],
+  /** Criar/cancelar OC, fornecedores, estoque de segurança, OP de segurança. */
+  'purchases.write': ['PPCP', 'COMPRAS'],
+  /** Receber mercadoria de OC (entra no estoque). */
+  'purchases.receive': ['PPCP', 'COMPRAS', 'LOGISTICA'],
+  /** Expedir pedido de venda aprovado (baixa o estoque). */
+  'shipping.write': ['PPCP', 'LOGISTICA'],
+  'shipping.read': ['PPCP', 'LOGISTICA', 'COMERCIAL'],
   'orders.read': ['PPCP', 'COMERCIAL', 'LOGISTICA', 'PRODUCAO', 'COMPRAS', 'ENGENHARIA'],
   'orders.write': ['PPCP'],
   'orders.export': ['PPCP', 'COMERCIAL'],

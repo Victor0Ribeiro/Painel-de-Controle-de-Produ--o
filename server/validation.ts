@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { badRequest } from './domain/common.ts';
 import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
 import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
+import { PURCHASE_STATUSES } from './domain/purchasing.ts';
 import { REPLACEMENT_STATUSES } from './domain/quality.ts';
 import { SALES_STATUSES } from './domain/sales.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
@@ -151,6 +152,37 @@ export const replacementQuery = z.object({
   status: z.enum(REPLACEMENT_STATUSES).optional(),
   salesOrderId: id.optional(),
 });
+const optionalText = (max: number) => text(max).nullable().optional();
+export const supplierSchema = z.object({
+  name: text(160).min(1, 'Nome do fornecedor obrigatório'),
+  document: optionalText(30), contact: optionalText(120), phone: optionalText(40), email: optionalText(160),
+  active: z.boolean(),
+});
+export const itemPurchasingSchema = z.object({
+  safetyStock: z.coerce.number().nonnegative().max(1_000_000),
+  supplierId: id.nullable(),
+});
+export const purchaseSchema = z.object({
+  supplierId: id,
+  expectedDate: date.nullable().optional(),
+  notes: optionalText(1000),
+  lines: z.array(z.object({
+    itemId: id,
+    quantity: z.coerce.number().positive('Quantidade deve ser maior que zero').max(1_000_000),
+    unitPrice: z.coerce.number().nonnegative().max(10_000_000).nullable().optional(),
+    salesOrderIds: z.array(id).max(100).optional(),
+  })).min(1, 'Inclua pelo menos um item').max(200),
+});
+const receiptLines = z.array(z.object({ lineId: id, quantity: z.coerce.number().nonnegative().max(1_000_000) })).min(1).max(200);
+export const receiveSchema = z.object({ lines: receiptLines });
+export const safetyOrderSchema = z.object({ itemId: id, quantity: z.coerce.number().positive().max(1_000_000) });
+export const purchaseStatusQuery = z.enum(PURCHASE_STATUSES).optional();
+export const shipSchema = z.object({
+  salesOrderId: id,
+  invoice: optionalText(40), carrier: optionalText(120), notes: optionalText(500),
+  lines: receiptLines,
+});
+
 export const periodQuery = z.object({ from: date, to: date });
 
 /** Picking is all-or-nothing: the full required quantity is picked or the pick is undone. */
