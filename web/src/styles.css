@@ -350,6 +350,10 @@ td.check-cell, th.check-cell { width: 36px; padding-right: 0; }
 .badge-em_separacao { background: var(--purple-soft); color: var(--purple); }
 .badge-em_producao, .badge-em_andamento { background: var(--info-soft); color: var(--info); }
 .badge-concluida { background: var(--ok-soft); color: var(--ok); }
+.badge-rascunho { background: var(--surface-3); color: var(--muted); }
+.badge-enviada { background: var(--warn-soft); color: var(--warn); }
+.badge-aprovada { background: var(--ok-soft); color: var(--ok); }
+.badge-reprovada { background: var(--danger-soft); color: var(--danger); }
 .badge-cancelada { background: var(--danger-soft); color: var(--danger); }
 .prio-1 { background: var(--danger-soft); color: var(--danger); }
 .prio-3 { background: var(--surface-3); color: var(--muted); }

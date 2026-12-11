@@ -19,6 +19,9 @@ import Orders from './pages/Orders.tsx';
 import Paints from './pages/Paints.tsx';
 import People from './pages/People.tsx';
 import Picking from './pages/Picking.tsx';
+import Customers from './pages/Customers.tsx';
+import SalesOrderEdit from './pages/SalesOrderEdit.tsx';
+import SalesOrders from './pages/SalesOrders.tsx';
 import Production from './pages/Production.tsx';
 import Registry from './pages/Registry.tsx';
 import Sequences from './pages/Sequences.tsx';
@@ -39,6 +42,13 @@ const canEvaluate = (me: Me) => me.capabilities.includes('people.dashboard') || 
  * hiding a menu here is convenience, not protection.
  */
 const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
+  {
+    title: 'Vendas',
+    screens: [
+      { to: '/pedidos', label: 'Pedidos de venda', short: 'Pedidos', icon: 'sheet', access: 'sales.read', element: <SalesOrders /> },
+      { to: '/clientes', label: 'Clientes', icon: 'users', access: 'sales.read', element: <Customers /> },
+    ],
+  },
   {
     title: 'Planejamento',
     screens: [
@@ -168,6 +178,8 @@ function Shell() {
             {!screens.some((s) => s.to === '/') && <Route path="/" element={home ? <Navigate to={home.to} replace /> : <NoAccess />} />}
             {newOrder && <Route path="/ordens/nova" element={<OrderNew />} />}
             {can('orders.read') && <Route path="/ordens/:id" element={<OrderDetail />} />}
+            {can('sales.write') && <Route path="/pedidos/novo" element={<SalesOrderEdit />} />}
+            {can('sales.read') && <Route path="/pedidos/:id" element={<SalesOrderEdit />} />}
             {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}
             <Route path="*" element={<p className="empty">Página não encontrada ou sem acesso para o seu perfil.</p>} />
           </Routes>

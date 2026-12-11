@@ -1,0 +1,241 @@
+import type { Db } from '../db.ts';
+import { currentActor } from '../context.ts';
+import { all, badRequest, conflict, insert, notFound, nowStamp, one, run, todayStamp, tx } from './common.ts';
+
+/* ---------- customers ---------- */
+
+export interface Customer {
+  id: number;
+  name: string;
+  document: string | null;
+  city: string | null;
+  active: number;
+  /** Sales orders placed for this customer. */
+  orders: number;
+}
+
+export interface CustomerInput {
+  name: string;
+  document?: string | null;
+  city?: string | null;
+  active: boolean;
+}
+
+const CUSTOMER_SELECT = `
+  SELECT c.id, c.name, c.document, c.city, c.active,
+         (SELECT COUNT(*) FROM mrp.sales_orders s WHERE s.customer_id = c.id) AS orders
+  FROM mrp.customers c`;
+
+const blankToNull = (value: string | null | undefined): string | null => value?.trim() || null;
+
+export function listCustomers(db: Db): Promise<Customer[]> {
+  return all<Customer>(db, `${CUSTOMER_SELECT} ORDER BY c.active DESC, c.name`);
+}
+
+export async function getCustomer(db: Db, id: number): Promise<Customer> {
+  const customer = await one<Customer>(db, `${CUSTOMER_SELECT} WHERE c.id = ?`, id);
+  if (!customer) throw notFound('Cliente');
+  return customer;
+}
+
+async function checkCustomerUnique(db: Db, input: CustomerInput, exceptId: number): Promise<void> {
+  const sameName = await one<{ id: number }>(db, 'SELECT id FROM mrp.customers WHERE lower(name) = lower(?) AND id <> ?', input.name.trim(), exceptId);
+  if (sameName) throw conflict(`Já existe um cliente chamado "${input.name.trim()}".`);
+  const document = blankToNull(input.document);
+  if (!document) return;
+  const sameDoc = await one<{ name: string }>(db, 'SELECT name FROM mrp.customers WHERE document = ? AND id <> ?', document, exceptId);
+  if (sameDoc) throw conflict(`O documento ${document} já é do cliente ${sameDoc.name}.`);
+}
+
+export async function createCustomer(db: Db, input: CustomerInput): Promise<Customer> {
+  await checkCustomerUnique(db, input, 0);
+  const id = await insert(
+    db, 'INSERT INTO mrp.customers (name, document, city, active) VALUES (?, ?, ?, ?)',
+    input.name.trim(), blankToNull(input.document), blankToNull(input.city), input.active ? 1 : 0,
+  );
+  return getCustomer(db, id);
+}
+
+export async function updateCustomer(db: Db, id: number, input: CustomerInput): Promise<Customer> {
+  await getCustomer(db, id);
+  await checkCustomerUnique(db, input, id);
+  await run(
+    db, 'UPDATE mrp.customers SET name = ?, document = ?, city = ?, active = ? WHERE id = ?',
+    input.name.trim(), blankToNull(input.document), blankToNull(input.city), input.active ? 1 : 0, id,
+  );
+  return getCustomer(db, id);
+}
+
+/* ---------- sales orders (OV) ---------- */
+
+export const SALES_STATUSES = ['RASCUNHO', 'ENVIADA', 'APROVADA', 'REPROVADA', 'CANCELADA'] as const;
+export type SalesStatus = (typeof SALES_STATUSES)[number];
+
+/** Only finished goods are sold. */
+const SELLABLE_TYPE = 'ACABADO';
+
+export interface SalesOrderSummary {
+  id: number;
+  number: string;
+  customer_id: number;
+  customer_name: string;
+  customer_ref: string | null;
+  due_date: string;
+  status: SalesStatus;
+  created_at: string;
+  created_by_name: string | null;
+  lines: number;
+}
+
+export interface SalesOrderLine {
+  id: number;
+  seq: number;
+  item_id: number;
+  item_code: string;
+  item_description: string;
+  unit: string;
+  quantity: number;
+}
+
+export interface SalesOrder extends SalesOrderSummary {
+  notes: string | null;
+  sent_at: string | null;
+  cancelled_at: string | null;
+  items: SalesOrderLine[];
+}
+
+export interface SalesOrderInput {
+  customerId: number;
+  customerRef?: string | null;
+  dueDate: string;
+  notes?: string | null;
+  lines: Array<{ itemId: number; quantity: number }>;
+}
+
+const ORDER_SELECT = `
+  SELECT s.id, s.number, s.customer_id, c.name AS customer_name, s.customer_ref, s.due_date, s.status,
+         s.created_at, p.name AS created_by_name, s.notes, s.sent_at, s.cancelled_at,
+         (SELECT COUNT(*) FROM mrp.sales_order_lines l WHERE l.sales_order_id = s.id) AS lines
+  FROM mrp.sales_orders s
+  JOIN mrp.customers c ON c.id = s.customer_id
+  LEFT JOIN mrp.operators p ON p.id = s.created_by`;
+
+export function listSalesOrders(db: Db, status?: SalesStatus): Promise<SalesOrderSummary[]> {
+  return status
+    ? all<SalesOrderSummary>(db, `${ORDER_SELECT} WHERE s.status = ? ORDER BY s.id DESC`, status)
+    : all<SalesOrderSummary>(db, `${ORDER_SELECT} ORDER BY s.id DESC`);
+}
+
+export async function getSalesOrder(db: Db, id: number): Promise<SalesOrder> {
+  const order = await one<Omit<SalesOrder, 'items'>>(db, `${ORDER_SELECT} WHERE s.id = ?`, id);
+  if (!order) throw notFound('Pedido de venda');
+  const items = await all<SalesOrderLine>(
+    db,
+    `SELECT l.id, l.seq, l.item_id, i.code AS item_code, i.description AS item_description, i.unit, l.quantity
+     FROM mrp.sales_order_lines l JOIN mrp.items i ON i.id = l.item_id
+     WHERE l.sales_order_id = ? ORDER BY l.seq`,
+    id,
+  );
+  return { ...order, items };
+}
+
+/** Continuous numbering OV-000001, never restarted. */
+async function nextSalesNumber(db: Db): Promise<string> {
+  const row = await one<{ last_number: number }>(
+    db, 'UPDATE mrp.sales_counter SET last_number = last_number + 1 WHERE id = 1 RETURNING last_number',
+  );
+  if (!row) throw new Error('Contador de pedidos de venda ausente (migração 0005).');
+  return `OV-${String(row.last_number).padStart(6, '0')}`;
+}
+
+/**
+ * Checks customer, due date and lines. `keptCustomerId` is the customer already on the order
+ * being edited: it stays valid even if it was deactivated since.
+ */
+async function checkOrderInput(db: Db, input: SalesOrderInput, keptCustomerId: number | null): Promise<void> {
+  const customer = await one<{ name: string; active: number }>(db, 'SELECT name, active FROM mrp.customers WHERE id = ?', input.customerId);
+  if (!customer) throw badRequest('Escolha um cliente cadastrado.');
+  if (!customer.active && input.customerId !== keptCustomerId) throw badRequest(`O cliente ${customer.name} está inativo.`);
+  if (input.dueDate < todayStamp()) throw badRequest('O prazo de entrega não pode estar no passado.');
+  if (input.lines.length === 0) throw badRequest('Inclua pelo menos um item no pedido.');
+
+  const ids = input.lines.map((line) => line.itemId);
+  if (new Set(ids).size !== ids.length) throw badRequest('O mesmo item aparece mais de uma vez; some as quantidades numa linha só.');
+  for (const itemId of ids) {
+    const item = await one<{ code: string; type: string; active: number }>(db, 'SELECT code, type, active FROM mrp.items WHERE id = ?', itemId);
+    if (!item) throw badRequest('Um dos itens do pedido não existe mais.');
+    if (item.type !== SELLABLE_TYPE) throw badRequest(`O item ${item.code} não é um produto acabado e não pode ser vendido.`);
+    if (!item.active) throw badRequest(`O item ${item.code} está inativo.`);
+  }
+}
+
+async function writeLines(db: Db, orderId: number, lines: SalesOrderInput['lines']): Promise<void> {
+  await run(db, 'DELETE FROM mrp.sales_order_lines WHERE sales_order_id = ?', orderId);
+  for (const [index, line] of lines.entries()) {
+    await run(
+      db, 'INSERT INTO mrp.sales_order_lines (sales_order_id, seq, item_id, quantity) VALUES (?, ?, ?, ?)',
+      orderId, index + 1, line.itemId, line.quantity,
+    );
+  }
+}
+
+export function createSalesOrder(db: Db, input: SalesOrderInput): Promise<SalesOrder> {
+  return tx(db, async (t) => {
+    await checkOrderInput(t, input, null);
+    const id = await insert(
+      t,
+      `INSERT INTO mrp.sales_orders (number, customer_id, customer_ref, due_date, notes, status, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, 'RASCUNHO', ?, ?)`,
+      await nextSalesNumber(t), input.customerId, blankToNull(input.customerRef), input.dueDate,
+      blankToNull(input.notes), currentActor()?.id ?? null, nowStamp(),
+    );
+    await writeLines(t, id, input.lines);
+    return getSalesOrder(t, id);
+  });
+}
+
+interface LockedOrder { status: SalesStatus; number: string; customer_id: number }
+
+/** Locks the order row, so two people cannot change the same order at once. */
+async function lockSalesOrder(db: Db, id: number): Promise<LockedOrder> {
+  const row = await one<LockedOrder>(db, 'SELECT status, number, customer_id FROM mrp.sales_orders WHERE id = ? FOR UPDATE', id);
+  if (!row) throw notFound('Pedido de venda');
+  return row;
+}
+
+export function updateSalesOrder(db: Db, id: number, input: SalesOrderInput): Promise<SalesOrder> {
+  return tx(db, async (t) => {
+    const current = await lockSalesOrder(t, id);
+    if (current.status !== 'RASCUNHO') throw conflict(`O pedido ${current.number} já foi enviado ao PPCP e não pode mais ser alterado.`);
+    await checkOrderInput(t, input, current.customer_id);
+    await run(
+      t, 'UPDATE mrp.sales_orders SET customer_id = ?, customer_ref = ?, due_date = ?, notes = ? WHERE id = ?',
+      input.customerId, blankToNull(input.customerRef), input.dueDate, blankToNull(input.notes), id,
+    );
+    await writeLines(t, id, input.lines);
+    return getSalesOrder(t, id);
+  });
+}
+
+/** Commercial hands the order over to PPCP for approval (phase 2b-2). */
+export function sendSalesOrder(db: Db, id: number): Promise<SalesOrder> {
+  return tx(db, async (t) => {
+    const current = await lockSalesOrder(t, id);
+    if (current.status !== 'RASCUNHO') throw conflict(`O pedido ${current.number} já foi enviado.`);
+    const lines = await one<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM mrp.sales_order_lines WHERE sales_order_id = ?', id);
+    if (!Number(lines?.n)) throw badRequest('Inclua pelo menos um item antes de enviar.');
+    await run(t, "UPDATE mrp.sales_orders SET status = 'ENVIADA', sent_at = ? WHERE id = ?", nowStamp(), id);
+    return getSalesOrder(t, id);
+  });
+}
+
+export function cancelSalesOrder(db: Db, id: number): Promise<SalesOrder> {
+  return tx(db, async (t) => {
+    const current = await lockSalesOrder(t, id);
+    if (current.status !== 'RASCUNHO' && current.status !== 'ENVIADA') {
+      throw conflict(`O pedido ${current.number} está ${current.status.toLowerCase()} e não pode ser cancelado.`);
+    }
+    await run(t, "UPDATE mrp.sales_orders SET status = 'CANCELADA', cancelled_at = ? WHERE id = ?", nowStamp(), id);
+    return getSalesOrder(t, id);
+  });
+}

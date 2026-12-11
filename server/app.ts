@@ -15,6 +15,7 @@ import * as reports from './domain/reports.ts';
 import * as resources from './domain/resources.ts';
 import * as stock from './domain/stock.ts';
 import { peopleRoutes } from './people-routes.ts';
+import { salesRoutes } from './sales-routes.ts';
 import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
 import * as v from './validation.ts';
 
@@ -235,6 +236,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api/queues', queueRoutes(db));
   app.use('/api/reports', reportRoutes(db));
   app.use('/api', peopleRoutes(db));
+  app.use('/api', salesRoutes(db));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });
 

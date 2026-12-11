@@ -4,7 +4,7 @@ import { Icon, type IconName } from './icons.tsx';
 import type { Item } from '../../../server/domain/items.ts';
 import type { Operator } from '../../../server/domain/resources.ts';
 import { api, qs } from '../api.ts';
-import { ITEM_TYPE_LABEL, OP_STATUS_LABEL, ORDER_STATUS_LABEL, PRIORITY_LABEL, SHIFT_LABEL, fmtQty } from '../format.ts';
+import { ITEM_TYPE_LABEL, OP_STATUS_LABEL, ORDER_STATUS_LABEL, PRIORITY_LABEL, SALES_STATUS_LABEL, SHIFT_LABEL, fmtQty } from '../format.ts';
 
 /* ---------- data loading ---------- */
 
@@ -87,7 +87,7 @@ export function Toaster() {
 /* ---------- small presentational pieces ---------- */
 
 export function StatusBadge({ status }: { status: string }) {
-  const label = ORDER_STATUS_LABEL[status] ?? OP_STATUS_LABEL[status] ?? status;
+  const label = ORDER_STATUS_LABEL[status] ?? OP_STATUS_LABEL[status] ?? SALES_STATUS_LABEL[status] ?? status;
   return <span className={`badge badge-${status.toLowerCase()}`}>{label}</span>;
 }
 

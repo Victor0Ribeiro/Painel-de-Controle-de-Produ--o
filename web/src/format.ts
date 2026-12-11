@@ -6,6 +6,14 @@ export const ORDER_STATUS_LABEL: Record<string, string> = {
   CANCELADA: 'Cancelada',
 };
 
+export const SALES_STATUS_LABEL: Record<string, string> = {
+  RASCUNHO: 'Rascunho',
+  ENVIADA: 'Aguardando PPCP',
+  APROVADA: 'Aprovada',
+  REPROVADA: 'Reprovada',
+  CANCELADA: 'Cancelada',
+};
+
 export const OP_STATUS_LABEL: Record<string, string> = {
   PENDENTE: 'Pendente',
   EM_ANDAMENTO: 'Em andamento',

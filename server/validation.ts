@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { badRequest } from './domain/common.ts';
 import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
 import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
+import { SALES_STATUSES } from './domain/sales.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ROLES } from './permissions.ts';
 
@@ -28,6 +29,26 @@ export const paintSchema = z.object({
   description: text(200).min(1, 'Descrição obrigatória'),
   active: z.boolean(),
 });
+
+export const customerSchema = z.object({
+  name: text(160).min(1, 'Nome do cliente obrigatório'),
+  document: text(30).nullable().optional(),
+  city: text(80).nullable().optional(),
+  active: z.boolean(),
+});
+
+export const salesOrderSchema = z.object({
+  customerId: id,
+  customerRef: text(60).nullable().optional(),
+  dueDate: date,
+  notes: text(1000).nullable().optional(),
+  lines: z.array(z.object({
+    itemId: id,
+    quantity: z.coerce.number().positive('Quantidade deve ser maior que zero').max(1_000_000),
+  })).min(1, 'Inclua pelo menos um item no pedido').max(200),
+});
+
+export const salesStatusQuery = z.enum(SALES_STATUSES).optional();
 
 export const uploadRequestSchema = z.object({
   contentType: text(100).min(1),
