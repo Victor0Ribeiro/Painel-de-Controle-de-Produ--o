@@ -222,14 +222,15 @@ export async function createItem(db: Db, input: ItemInput): Promise<ItemDetail> 
   return getItem(db, id);
 }
 
+/** Updates the registry; the balance is never changed here (only an approved stock adjustment request does). */
 export async function updateItem(db: Db, id: number, input: ItemInput): Promise<ItemDetail> {
   const current = await getItemRow(db, id);
   const { code, finish, paintId } = await resolveItemInput(db, input, current);
   await run(
     db,
-    'UPDATE mrp.items SET code = ?, description = ?, type = ?, unit = ?, stock = ?, active = ?, finish = ?, paint_id = ? WHERE id = ?',
+    'UPDATE mrp.items SET code = ?, description = ?, type = ?, unit = ?, active = ?, finish = ?, paint_id = ? WHERE id = ?',
     code, input.description.trim(), input.type, input.unit.trim(),
-    input.stock ?? current.stock, input.active === false ? 0 : 1, finish, paintId, id,
+    input.active === false ? 0 : 1, finish, paintId, id,
   );
   return getItem(db, id);
 }

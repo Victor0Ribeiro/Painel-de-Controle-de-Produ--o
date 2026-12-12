@@ -1010,3 +1010,34 @@ tr.selected td { background: var(--accent-soft); }
 @media (max-width: 640px) { .tv { padding: 14px; } .tv-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tv-clock { font-size: 34px; } .tv-title { font-size: 24px; } }
 .hbar-row { display: flex; align-items: center; gap: 8px; min-width: 140px; }
 .hbar-row .hbar-track { flex: 1; }
+
+/* ---------- supply, receiving, adjustments ---------- */
+.badge-substituida { background: var(--surface-3); color: var(--muted); }
+.badge-aguardando_conferencia { background: var(--warn-soft); color: var(--warn); }
+.badge-aprovado { background: var(--ok-soft); color: var(--ok); }
+.badge-reprovado { background: var(--danger-soft); color: var(--danger); }
+.chip-off { opacity: .55; text-decoration: line-through !important; }
+
+/* ---------- workstation stop (Meu posto) ---------- */
+.station-stop { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); margin-top: 12px; }
+.station-stop-text { flex: 1 1 200px; color: var(--text); }
+.station-stop-btn { margin-top: 12px; width: 100%; justify-content: center; }
+.stop-reasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.stop-reasons .btn { justify-content: center; min-height: 48px; white-space: normal; }
+.tv-stopped-warn .tv-stop { background: #92400e; }
+
+/* ---------- Pareto ---------- */
+.pareto { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pareto-row { display: grid; grid-template-columns: minmax(90px, 32%) 1fr auto; grid-template-areas: "label track value" "label track cum"; column-gap: 10px; align-items: center; font-size: .86rem; }
+.pareto-label { grid-area: label; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.pareto-row.vital .pareto-label { font-weight: 700; color: var(--text); }
+.pareto-track { grid-area: track; height: 12px; background: var(--surface-3); border-radius: 0 4px 4px 0; overflow: hidden; }
+.pareto-bar { display: block; height: 100%; min-width: 2px; border-radius: 0 4px 4px 0; }
+.pareto-row:not(.vital) .pareto-bar { opacity: .45; }
+.pareto-value { grid-area: value; text-align: right; font-variant-numeric: tabular-nums; }
+.pareto-cum { grid-area: cum; text-align: right; font-size: .75rem; }
+
+/* ---------- capacity ---------- */
+tr.subrow > td { background: var(--surface-2); padding: 10px 14px; }
+.inner-table { width: 100%; font-size: .85rem; }
+.inner-table th, .inner-table td { padding: 6px 8px; }

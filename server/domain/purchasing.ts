@@ -6,9 +6,9 @@ import { listStock } from './stock.ts';
 
 /* ---------- document numbers (OC-000001, EXP-000001) ---------- */
 
-export async function nextDocNumber(db: Db, kind: 'OC' | 'EXP' | 'OM'): Promise<string> {
+export async function nextDocNumber(db: Db, kind: 'OC' | 'EXP' | 'OM' | 'LC' | 'REC' | 'AJ'): Promise<string> {
   const row = await one<{ last_number: number }>(db, 'UPDATE mrp.doc_counters SET last_number = last_number + 1 WHERE kind = ? RETURNING last_number', kind);
-  if (!row) throw new Error(`Contador ${kind} ausente (migração 0008).`);
+  if (!row) throw new Error(`Contador ${kind} ausente (migrações 0008/0012/0014).`);
   return `${kind}-${String(row.last_number).padStart(6, '0')}`;
 }
 
@@ -150,7 +150,7 @@ export function createSafetyOrder(db: Db, itemId: number, quantity: number): Pro
     .then((order) => ({ id: order.id, number: order.number }));
 }
 
-/* ---------- purchase orders (OC) ---------- */
+/* ---------- purchase orders (OC); goods come in through receipts.ts (Recebimento) ---------- */
 
 export const PURCHASE_STATUSES = ['ABERTA', 'PARCIAL', 'RECEBIDA', 'CANCELADA'] as const;
 export type PurchaseStatus = (typeof PURCHASE_STATUSES)[number];
@@ -240,35 +240,12 @@ async function lockPurchase(db: Db, id: number): Promise<{ status: PurchaseStatu
   return row;
 }
 
-/** Receiving adds to stock; the OC becomes PARCIAL or RECEBIDA. */
-export function receivePurchase(db: Db, id: number, lines: Array<{ lineId: number; quantity: number }>): Promise<PurchaseOrderDetail> {
-  return tx(db, async (t) => {
-    const current = await lockPurchase(t, id);
-    if (current.status !== 'ABERTA' && current.status !== 'PARCIAL') throw conflict(`A ${current.number} está ${current.status.toLowerCase()}.`);
-    const received = lines.filter((l) => l.quantity > 0);
-    if (received.length === 0) throw badRequest('Informe a quantidade recebida de pelo menos um item.');
-    for (const entry of received) {
-      const line = await one<{ item_id: number; quantity: number; received_qty: number; code: string }>(
-        t, `SELECT l.item_id, l.quantity, l.received_qty, i.code FROM mrp.purchase_order_lines l JOIN mrp.items i ON i.id = l.item_id
-            WHERE l.id = ? AND l.purchase_order_id = ?`, entry.lineId, id,
-      );
-      if (!line) throw badRequest('Item não pertence a esta OC.');
-      const left = round(line.quantity - line.received_qty);
-      if (entry.quantity > left + 1e-9) throw badRequest(`${line.code}: faltam receber só ${left}.`);
-      await run(t, 'UPDATE mrp.purchase_order_lines SET received_qty = received_qty + ? WHERE id = ?', entry.quantity, entry.lineId);
-      await run(t, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', entry.quantity, line.item_id);
-    }
-    const pending = await one<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM mrp.purchase_order_lines WHERE purchase_order_id = ? AND received_qty < quantity', id);
-    const done = !Number(pending?.n);
-    await run(t, 'UPDATE mrp.purchase_orders SET status = ?, closed_at = ? WHERE id = ?', done ? 'RECEBIDA' : 'PARCIAL', done ? nowStamp() : null, id);
-    return getPurchaseOrder(t, id);
-  });
-}
-
 export function cancelPurchase(db: Db, id: number): Promise<PurchaseOrderDetail> {
   return tx(db, async (t) => {
     const current = await lockPurchase(t, id);
     if (current.status !== 'ABERTA') throw conflict(`Só OC sem recebimento pode ser cancelada (${current.number} está ${current.status.toLowerCase()}).`);
+    const waiting = await one<{ number: string }>(t, "SELECT number FROM mrp.receipts WHERE purchase_order_id = ? AND status = 'AGUARDANDO_CONFERENCIA'", id);
+    if (waiting) throw conflict(`A ${current.number} tem a nota ${waiting.number} aguardando conferência: cancele a nota antes.`);
     await run(t, "UPDATE mrp.purchase_orders SET status = 'CANCELADA', closed_at = ? WHERE id = ?", nowStamp(), id);
     return getPurchaseOrder(t, id);
   });

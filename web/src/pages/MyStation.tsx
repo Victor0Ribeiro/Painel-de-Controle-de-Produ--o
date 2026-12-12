@@ -4,6 +4,7 @@ import type { QueueEntry } from '../../../server/domain/queue.ts';
 import { api } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
 import { ReportDialog, type ReportTarget } from '../components/ReportDialog.tsx';
+import { StationStop } from '../components/StationStop.tsx';
 import { useAuth } from '../auth.tsx';
 import { attempt, Avatar, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, useLoad } from '../components/ui.tsx';
 import { SHIFT_LABEL, fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
@@ -50,7 +51,7 @@ export default function MyStation() {
       <ErrorBox error={queue.error} />
       {queue.data && entries.length === 0 && <div className="card"><Empty icon="check">Nenhuma tarefa na sua fila. Bom descanso!</Empty></div>}
 
-      {current && <CurrentTask entry={current} onStart={start} onReport={report} />}
+      {current && <CurrentTask entry={current} onStart={start} onReport={report} onStopChange={queue.reload} />}
 
       {rest.length > 0 && (
         <section className="card">
@@ -79,7 +80,7 @@ export default function MyStation() {
   );
 }
 
-function CurrentTask({ entry: e, onStart, onReport }: { entry: QueueEntry; onStart: (e: QueueEntry) => void; onReport: (e: QueueEntry) => void }) {
+function CurrentTask({ entry: e, onStart, onReport, onStopChange }: { entry: QueueEntry; onStart: (e: QueueEntry) => void; onReport: (e: QueueEntry) => void; onStopChange: () => void }) {
   const reason = blockReason(e);
   const active = e.status === 'EM_ANDAMENTO';
   return (
@@ -109,6 +110,11 @@ function CurrentTask({ entry: e, onStart, onReport }: { entry: QueueEntry; onSta
           <button type="button" className="btn btn-primary btn-lg" style={{ gridColumn: '1 / -1' }} disabled={!!reason} onClick={() => onStart(e)}><Icon name="play" size={20} /> Iniciar</button>
         )}
       </div>
+      {e.workstation_id !== null && e.workstation_name && !e.machine_down && (
+        <div style={{ marginTop: 14 }}>
+          <StationStop workstationId={e.workstation_id} workstationName={e.workstation_name} stopReason={e.station_stop} stopId={e.station_stop_id} onChange={onStopChange} />
+        </div>
+      )}
       <div style={{ marginTop: 12 }}><Link to={`/ordens/${e.order_id}`} className="small">ver OP completa</Link></div>
     </article>
   );

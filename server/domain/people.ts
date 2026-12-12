@@ -128,9 +128,9 @@ export async function setProvisionalSecret(db: Db, id: number, secret: Provision
   if (!hashes.pin && !hashes.password) throw badRequest('Informe um PIN ou uma senha.');
   await run(
     db,
-    // A new provisional secret also unlocks an account locked by wrong attempts.
+    // A new provisional secret also unlocks the account and ends every session open with the old one.
     `UPDATE mrp.operators SET pin_hash = COALESCE(?, pin_hash), password_hash = COALESCE(?, password_hash), must_change_secret = 1,
-       failed_logins = 0, locked_until = NULL WHERE id = ?`,
+       failed_logins = 0, locked_until = NULL, session_version = session_version + 1 WHERE id = ?`,
     hashes.pin, hashes.password, id,
   );
   return getPerson(db, id);
@@ -145,7 +145,7 @@ export async function upsertMaster(db: Db, input: { email: string; password: str
   return tx(db, async (t) => {
     let id = existing?.id;
     if (id) {
-      await run(t, 'UPDATE mrp.operators SET name = ?, password_hash = ?, is_master = 1, active = 1, must_change_secret = 0 WHERE id = ?', input.name, hash, id);
+      await run(t, 'UPDATE mrp.operators SET name = ?, password_hash = ?, is_master = 1, active = 1, must_change_secret = 0, session_version = session_version + 1 WHERE id = ?', input.name, hash, id);
     } else {
       const next = (await one<{ n: number }>(t, "SELECT COUNT(*) + 1 AS n FROM mrp.operators WHERE registration LIKE 'ADM-%'"))?.n ?? 1;
       id = await insert(

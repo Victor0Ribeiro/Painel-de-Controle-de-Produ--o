@@ -51,17 +51,19 @@ As configurações ficam no `.env`. Copia do `.env.example`, porque o `.env` nã
 
 - **Chão de fábrica** entra com o **crachá + PIN**. **Escritório** entra com **e-mail + senha**.
 - PIN e senha começam provisórios (eu ou o RH definimos em *Colaboradores*) e a pessoa troca no primeiro acesso.
+- Quando o PIN ou a senha muda (pela própria pessoa ou pelo RH), as sessões abertas em outros aparelhos caem.
 - Cada pessoa tem um ou mais **perfis**, e o menu só mostra o que ela usa. O servidor confere a permissão em toda
   chamada, então esconder o menu é só conforto, não é segurança.
 
 | Perfil | O que faz |
 |---|---|
 | **Mestre** (eu) | tudo |
-| **PPCP** | o coração: aprova pedido, emite OP, sequencia, decide reposição, compras |
+| **PPCP** | o coração: aprova pedido, emite OP, sequencia, decide reposição e ajuste de estoque, compras |
 | **Comercial** | lança pedido e cliente, acompanha produção e indicadores |
 | **Engenharia** | itens, roteiros, desenhos e tintas |
-| **Compras** | sugestões, ordens de compra, fornecedores |
-| **Logística** | separação, recebimento de compra, expedição |
+| **Compras** | lista de compra, ordens de compra, fornecedores, decide ajustes de estoque |
+| **Recebimento** | lança a nota do fornecedor e confere o que chegou |
+| **Logística** | separação e expedição (vê as notas de entrada) |
 | **Produção** | aponta as etapas (celular), linha de produção |
 | **RH / TI** | colaboradores, setores, avaliações |
 
@@ -93,32 +95,46 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
   A OP guarda a revisão que valia quando foi emitida.
 - **Reposição de refugo.** Todo refugo apontado cai aqui. O PPCP aprova (sai uma OP de reposição, prioridade alta,
   ligada ao mesmo pedido) ou reprova (o Comercial fica sabendo).
+- **Carga por posto.** Quantas horas de trabalho ainda faltam em cada posto (peças restantes × tempo padrão) e
+  quantos dias isso dá nas horas por dia do posto, com etapas atrasadas, parada aberta e a fila de cada um.
 - **Tintas.** Código e descrição (ex.: P27 — tinta pó cinza).
 
 **Compras**
 - **Compras.** Três abas:
-  - *Sugestões* calcula a falta: reservado + estoque de segurança − estoque − o que já tá comprado. Marca os itens,
-    escolhe o fornecedor e gera a OC (OC-000001…). Cada linha fica ligada às OVs que precisam dela. Peça fabricada
-    abaixo do mínimo vira sugestão de **OP de estoque de segurança**.
-  - *Ordens de compra* mostra as OCs, com recebimento parcial ou total entrando direto no estoque.
+  - *Lista de compra*: o botão **Varrer estoque agora** calcula a falta dos itens comprados e insumos (reservado +
+    estoque de segurança − estoque − o que já tá comprado) e grava uma lista datada (LC-000001…) com quem varreu.
+    Marca os itens, escolhe o fornecedor e gera a OC (OC-000001…); a lista mostra o que já virou OC e fecha quando
+    tudo virou. Uma varredura nova substitui a lista aberta. Peça fabricada abaixo do mínimo vira sugestão de
+    **OP de estoque de segurança**.
+  - *Ordens de compra* mostra as OCs e o quanto já chegou.
   - *Parâmetros* é onde fica o estoque de segurança e o fornecedor padrão de cada item.
+- **Recebimento.** Toda entrada de compra passa por uma nota (REC-000001…) ligada a uma OC: número, série, emissão e
+  quantidade por item, nunca mais do que a OC ainda espera. Quando o material chega, o recebimento confere o
+  físico e dá entrada: só o conferido entra no estoque, e se chegou menos tem que dizer o porquê. Nota errada se
+  cancela com motivo.
 - **Fornecedores.** O cadastro básico.
 
 **Chão de fábrica**
 - **Ler QR da etapa.** O operador aponta o celular pro QR da OP e cai direto no apontamento. A câmera normal do
   celular também abre o link, e dá pra digitar o código da etapa.
 - **Apontamento.** Informa quantas peças ficaram **boas**, quantas foram de **retrabalho** e quantas viraram
-  **refugo**, e pode apontar aos poucos. A etapa seguinte libera assim que a anterior entrega alguma peça boa,
+  **refugo**, e pode apontar aos poucos. Refugo e retrabalho exigem o **motivo** (lista cadastrada).
+  A etapa seguinte libera assim que a anterior entrega alguma peça boa,
   e só aceita até o que chegou nela.
 - **Almoxarifado.** Separação por OP, com baixa no estoque.
 - **Estoque.** Saldo, reservado (das OPs e dos pedidos aprovados), disponível, separado e a produzir.
+- **Ajustes de estoque.** O saldo não se edita mais no cadastro do item. Quem achar diferença abre um pedido
+  (AJ-000001…) com o item, o que consta no sistema, o que contou no físico, o motivo e a explicação; fica gravado
+  quem pediu. Compras ou PPCP aprova (o saldo anda pela diferença) ou reprova com motivo. Quem pediu não decide
+  o próprio pedido.
 - **Linha de produção**, **Sequência por pessoa** e **Meu posto**: o quadro por setor, a fila de cada um e a tela
   grandona do operador. Se a máquina do posto está parada por um chamado, a etapa não começa até a manutenção
-  liberar.
+  liberar. Pelo **Meu posto** o operador também registra **parada do posto** por outro motivo (falta de material,
+  falta de operador, setup, aguardando PPCP, qualidade); ela aparece na TV e conta no OEE.
 - **Apontamento sem internet.** Se cai a conexão, o apontamento fica guardado no celular e vai sozinho quando ela
   volta, sem duplicar.
 - **Painel de TV.** Tela escura pra deixar na TV da fábrica: OPs em produção, atrasadas e entregas do dia, máquinas
-  paradas, chamados urgentes e preventivas atrasadas. Atualiza a cada 30 s.
+  paradas, postos parados, chamados urgentes e preventivas atrasadas. Atualiza a cada 30 s.
 
 **Manutenção**
 - **Chamados de manutenção.** Qualquer um abre (inclusive pelo QR colado na máquina): urgência, tipo, causa,
@@ -136,7 +152,8 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 
 **Gestão**
 - **Indicadores de qualidade.** FPY, % de retrabalho e % de refugo no período, com a pizza das peças e as tabelas
-  por processo, por pessoa e por item. Tudo sai dos apontamentos.
+  por processo, por pessoa e por item, e o **Pareto** dos motivos de refugo e de retrabalho (em destaque os que
+  somam 80%). PPCP e Engenharia mantêm a lista de motivos. Tudo sai dos apontamentos.
 - **Histórico**, **Colaboradores** (pessoas, setores, líderes, perfis, importação da planilha),
   **Avaliações** (notas de 0 a 10 por habilidade) e **Postos de trabalho**.
 
@@ -150,6 +167,8 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 5. **Estorno** só da última etapa apontada, e não deixa estornar se a reposição daquele refugo já foi decidida.
 6. **Pedido aprovado** só é cancelado pelo PPCP e só se nenhuma OP dele começou. Aí as OPs são canceladas junto.
 7. **Expedição** só leva o que tá reservado ou foi produzido pro pedido, nunca o estoque de outro cliente.
+8. **Saldo não se digita.** Só muda por nota conferida no recebimento, produção, separação, expedição ou ajuste
+   aprovado por Compras/PPCP.
 
 ## Supabase e Vercel
 
@@ -159,7 +178,9 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
   `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` (gerar com `npx web-push generate-vapid-keys`). Variável nova só vale
   depois de um deploy novo.
 - **Backup diário:** `node --env-file=.env scripts/backup-db.ts <pasta>` salva o schema `mrp` em JSON compactado e
-  guarda os 30 últimos.
+  guarda os 30 últimos. Depois de salvar, ele **testa a restauração**: sobe o retrato num banco vazio, confere
+  linha por linha e as ligações entre tabelas, e anota *RESTAURACAO OK* (ou FALHOU) no `backup.log`. Dá pra testar
+  um arquivo antigo com `node scripts/restore-check.ts <arquivo ou pasta>`.
 - Os **desenhos** ficam no Supabase Storage (bucket privado `drawings`). O navegador manda o arquivo direto por um
   link assinado e curto. Sem as chaves, só os desenhos ficam fora; o resto funciona.
 - Pra publicar: `npm run build:vercel` e depois `npx vercel deploy --prebuilt --prod`.

@@ -29,12 +29,14 @@ interface SessionPayload {
   id: number;
   method: LoginMethod;
   exp: number;
+  /** The person's session_version at login; a PIN/password change bumps it and ends the session. */
+  sv: number;
 }
 
 const sign = (data: string, secret: string): string => createHmac('sha256', secret).update(data).digest('base64url');
 
-export function createToken(id: number, method: LoginMethod, secret: string, now = Date.now()): string {
-  const payload: SessionPayload = { id, method, exp: now + SESSION_HOURS * 3600 * 1000 };
+export function createToken(id: number, method: LoginMethod, secret: string, now = Date.now(), sessionVersion = 0): string {
+  const payload: SessionPayload = { id, method, exp: now + SESSION_HOURS * 3600 * 1000, sv: sessionVersion };
   const data = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${data}.${sign(data, secret)}`;
 }
@@ -49,7 +51,8 @@ export function verifyToken(token: string, secret: string, now = Date.now()): Se
     const payload = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')) as SessionPayload;
     if (typeof payload.id !== 'number' || typeof payload.exp !== 'number' || payload.exp < now) return null;
     if (payload.method !== 'office' && payload.method !== 'badge') return null;
-    return payload;
+    // Tokens issued before session versions existed count as version 0.
+    return { ...payload, sv: typeof payload.sv === 'number' ? payload.sv : 0 };
   } catch {
     return null;
   }
@@ -96,6 +99,7 @@ export interface SessionUser extends Principal, Actor {
   method: LoginMethod;
   mustChange: boolean;
   ledSectorId: number | null;
+  sessionVersion: number;
 }
 
 interface CredentialRow {
@@ -128,9 +132,9 @@ async function recordFailure(db: Db, id: number): Promise<void> {
 /** Roles and status are read from the database on every request, so removing access is immediate. */
 async function loadUser(db: Db, id: number, method: LoginMethod): Promise<SessionUser | null> {
   // One round trip: this runs before every API request.
-  const row = await one<{ id: number; name: string; registration: string; active: number; is_master: number; must_change_secret: number; roles: string | null; led_sector_id: number | null }>(
+  const row = await one<{ id: number; name: string; registration: string; active: number; is_master: number; must_change_secret: number; session_version: number; roles: string | null; led_sector_id: number | null }>(
     db,
-    `SELECT o.id, o.name, o.registration, o.active, o.is_master, o.must_change_secret,
+    `SELECT o.id, o.name, o.registration, o.active, o.is_master, o.must_change_secret, o.session_version,
             (SELECT string_agg(r.role, ',' ORDER BY r.role) FROM mrp.operator_roles r WHERE r.operator_id = o.id) AS roles,
             (SELECT s.id FROM mrp.sectors s WHERE s.leader_id = o.id ORDER BY s.id LIMIT 1) AS led_sector_id
      FROM mrp.operators o WHERE o.id = ?`,
@@ -139,9 +143,28 @@ async function loadUser(db: Db, id: number, method: LoginMethod): Promise<Sessio
   if (!row || !row.active) return null;
   return {
     id: row.id, name: row.name, registration: row.registration, roles: row.roles ? row.roles.split(',') : [], master: row.is_master === 1,
-    method, mustChange: row.must_change_secret === 1, ledSectorId: row.led_sector_id,
+    method, mustChange: row.must_change_secret === 1, ledSectorId: row.led_sector_id, sessionVersion: Number(row.session_version),
   };
 }
+
+type SessionCheck = { user: SessionUser } | { user: null; reason: 'none' | 'inactive' | 'stale' };
+
+/** The logged-in person for the request cookie: none, deactivated, a session from before a PIN/password change, or ok. */
+async function sessionUser(db: Db, secret: string, req: Request): Promise<SessionCheck> {
+  const token = readCookie(req, COOKIE);
+  const session = token ? verifyToken(token, secret) : null;
+  if (!session) return { user: null, reason: 'none' };
+  const user = await loadUser(db, session.id, session.method);
+  if (!user) return { user: null, reason: 'inactive' };
+  if (user.sessionVersion !== session.sv) return { user: null, reason: 'stale' };
+  return { user };
+}
+
+const SESSION_ERROR: Record<'none' | 'inactive' | 'stale', string> = {
+  none: 'Faça login para continuar.',
+  inactive: 'Seu acesso foi desativado.',
+  stale: 'Seu PIN ou senha mudou. Entre de novo.',
+};
 
 const publicUser = (user: SessionUser) => ({
   id: user.id, name: user.name, registration: user.registration, roles: user.roles, master: user.master,
@@ -173,7 +196,7 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
     await run(db, 'UPDATE mrp.operators SET last_login_at = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', nowStamp(), row.id);
     const user = await loadUser(db, row.id, method);
     if (!user) throw new AppError(401, 'Acesso desativado.');
-    setSessionCookie(req, res, createToken(row.id, method, secret));
+    setSessionCookie(req, res, createToken(row.id, method, secret, Date.now(), user.sessionVersion));
     res.json(publicUser(user));
   };
 
@@ -212,21 +235,20 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
   });
 
   r.get('/me', async (req, res) => {
-    const token = readCookie(req, COOKIE);
-    const session = token ? verifyToken(token, secret) : null;
-    const user = session ? await loadUser(db, session.id, session.method) : null;
-    if (!user) {
-      res.status(401).json({ error: 'Faça login para continuar.' });
+    const check = await sessionUser(db, secret, req);
+    if (!check.user) {
+      if (check.reason !== 'none') setSessionCookie(req, res, null);
+      res.status(401).json({ error: SESSION_ERROR[check.reason] });
       return;
     }
-    res.json(publicUser(user));
+    res.json(publicUser(check.user));
   });
 
   /** Replaces the provisional PIN (badge login) or password (office login) with the person's own. */
   r.post('/change-secret', async (req, res) => {
-    const token = readCookie(req, COOKIE);
-    const session = token ? verifyToken(token, secret) : null;
-    if (!session) throw new AppError(401, 'Faça login para continuar.');
+    const check = await sessionUser(db, secret, req);
+    if (!check.user) throw new AppError(401, SESSION_ERROR[check.reason]);
+    const session = check.user;
     const input = v.parse(v.changeSecretSchema, req.body);
     const row = await one<CredentialRow>(db, `${CREDENTIAL_SELECT} WHERE id = ? AND active = 1`, session.id);
     if (!row) throw new AppError(401, 'Acesso desativado.');
@@ -240,9 +262,12 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
     if (!isPin && input.next.length < MIN_PASSWORD_LENGTH) throw new AppError(400, `A nova senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`);
     if (input.next === input.current) throw new AppError(400, 'Escolha um valor diferente do atual.');
     const hash = await hashSecret(input.next);
-    await run(db, `UPDATE mrp.operators SET ${isPin ? 'pin_hash' : 'password_hash'} = ?, must_change_secret = 0 WHERE id = ?`, hash, row.id);
+    // New version: sessions open elsewhere with the old secret end; this one gets a fresh cookie.
+    await run(db, `UPDATE mrp.operators SET ${isPin ? 'pin_hash' : 'password_hash'} = ?, must_change_secret = 0, session_version = session_version + 1 WHERE id = ?`, hash, row.id);
     const user = await loadUser(db, row.id, session.method);
-    res.json(user ? publicUser(user) : { ok: true });
+    if (!user) throw new AppError(401, 'Acesso desativado.');
+    setSessionCookie(req, res, createToken(user.id, session.method, secret, Date.now(), user.sessionVersion));
+    res.json(publicUser(user));
   });
 
   return r;
@@ -251,14 +276,13 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
 /** Rejects requests without a valid session and makes the user available to event logging. */
 export function requireAuth(db: Db, secret: string) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const token = readCookie(req, COOKIE);
-    const session = token ? verifyToken(token, secret) : null;
-    const user = session ? await loadUser(db, session.id, session.method) : null;
-    if (!user) {
-      if (session) setSessionCookie(req, res, null);
-      res.status(401).json({ error: session ? 'Seu acesso foi desativado.' : 'Faça login para continuar.' });
+    const check = await sessionUser(db, secret, req);
+    if (!check.user) {
+      if (check.reason !== 'none') setSessionCookie(req, res, null);
+      res.status(401).json({ error: SESSION_ERROR[check.reason] });
       return;
     }
+    const user = check.user;
     // A provisional PIN/password must be replaced before anything else (only /api/auth/* stays open).
     if (user.mustChange) {
       res.status(403).json({ error: `Crie ${user.method === 'badge' ? 'seu PIN' : 'sua senha'} antes de continuar.`, mustChange: true });

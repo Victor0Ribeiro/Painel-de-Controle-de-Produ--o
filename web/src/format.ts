@@ -16,6 +16,11 @@ export const SALES_STATUS_LABEL: Record<string, string> = {
   ABERTA: 'Aberta',
   PARCIAL: 'Recebida em parte',
   RECEBIDA: 'Recebida',
+  // Purchase scan lists, receiving notes and stock adjustment requests.
+  SUBSTITUIDA: 'Substituída',
+  AGUARDANDO_CONFERENCIA: 'Aguardando conferência',
+  APROVADO: 'Aprovado',
+  REPROVADO: 'Reprovado',
 };
 
 export const ORIGIN_LABEL: Record<string, string> = {

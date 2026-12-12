@@ -162,7 +162,7 @@ function OeeCard({ rows }: { rows: OeeRow[] }) {
     <section className="card">
       <div className="card-head"><h2>OEE por máquina</h2></div>
       <p className="small muted" style={{ marginTop: 0 }}>
-        Disponibilidade = tempo sem parada ÷ horas disponíveis (dias úteis × horas por dia da máquina). Performance = horas-padrão das peças
+        Disponibilidade = tempo sem parada ÷ horas disponíveis (dias úteis × horas por dia da máquina); contam as paradas de manutenção e as paradas do posto (falta de material, setup…). Performance = horas-padrão das peças
         apontadas no posto ÷ horas que rodou. Qualidade = boas de primeira ÷ todas as peças. Sem tempo padrão nas etapas, a performance e o OEE ficam em branco.
       </p>
       {shown.length === 0 ? <Empty icon="factory">Nenhuma máquina ativa no período.</Empty> : (
@@ -183,7 +183,7 @@ function OeeCard({ rows }: { rows: OeeRow[] }) {
                       <div className="hbar-row"><div className="hbar-track"><div className="hbar-fill" style={{ width: `${Math.round(r.oee * 100)}%` }} /></div><span className="strong">{pct(r.oee)}</span></div>
                     )}
                   </td>
-                  <td className="num">{fmtHours(r.downtime_hours)} <span className="muted small">de {fmtHours(r.planned_hours)}</span></td>
+                  <td className="num">{fmtHours(r.downtime_hours)} <span className="muted small">de {fmtHours(r.planned_hours)}</span>{r.other_stop_hours > 0 && <div className="muted small">{fmtHours(r.other_stop_hours)} fora da manutenção</div>}</td>
                   <td className="num">{fmtQty(r.pieces)}</td>
                 </tr>
               ))}

@@ -2,11 +2,13 @@ import { mkdir, readdir, rm, writeFile, appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createDb } from '../server/db.ts';
+import { describe, restoreCheck, restoreOk, type Dump } from './restore-check.ts';
 
 /**
  * Daily copy of every table in the mrp schema to a folder on this PC, as gzipped JSON.
  *   node --env-file=.env scripts/backup-db.ts "C:\Users\...\Backups MRP"
- * Keeps the newest KEEP_FILES copies and writes one line per run to backup.log.
+ * Keeps the newest KEEP_FILES copies and writes one line per run to backup.log. Each copy is then
+ * restored into a throwaway in-memory database (restore-check.ts) to prove it comes back whole.
  */
 const KEEP_FILES = 30;
 const dest = process.argv[2];
@@ -17,23 +19,23 @@ if (!dest) {
 
 const stamp = () => new Date().toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' });
 
-async function backup(): Promise<string> {
+async function backup(): Promise<{ summary: string; dump: Dump }> {
   await mkdir(dest, { recursive: true });
   const db = await createDb();
   try {
     const tables = await db.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'mrp' AND table_type = 'BASE TABLE' ORDER BY 1",
     );
-    const dump: Record<string, unknown[]> = {};
+    const dump: Dump = {};
     let rows = 0;
     for (const { table_name } of tables) {
-      dump[table_name] = await db.query(`SELECT * FROM mrp."${table_name.replace(/"/g, '')}"`);
+      dump[table_name] = await db.query<Record<string, unknown>>(`SELECT * FROM mrp."${table_name.replace(/"/g, '')}"`);
       rows += dump[table_name].length;
     }
     const name = `mrp-${stamp().replace(' ', '_').replace(/:/g, '-')}.json.gz`;
     await writeFile(join(dest, name), gzipSync(JSON.stringify({ created_at: stamp(), tables: dump })));
     await prune();
-    return `${name}: ${tables.length} tabelas, ${rows} linhas`;
+    return { summary: `${name}: ${tables.length} tabelas, ${rows} linhas`, dump };
   } finally {
     await db.close();
   }
@@ -45,9 +47,15 @@ async function prune(): Promise<void> {
 }
 
 try {
-  const msg = await backup();
-  await appendFile(join(dest, 'backup.log'), `${stamp()} OK ${msg}\n`);
-  console.log(msg);
+  const { summary, dump } = await backup();
+  await appendFile(join(dest, 'backup.log'), `${stamp()} OK ${summary}\n`);
+  console.log(summary);
+  // The copy is already saved; a failed restore test is logged (and exits with an error) but keeps the file.
+  const report = await restoreCheck(dump);
+  const line = `${restoreOk(report) ? 'RESTAURACAO OK' : 'RESTAURACAO FALHOU'} ${describe(report)}`;
+  await appendFile(join(dest, 'backup.log'), `${stamp()} ${line}\n`);
+  console.log(line);
+  if (!restoreOk(report)) process.exit(1);
 } catch (err) {
   await mkdir(dest, { recursive: true });
   await appendFile(join(dest, 'backup.log'), `${stamp()} ERRO ${(err as Error).message}\n`);

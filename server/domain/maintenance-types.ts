@@ -238,13 +238,37 @@ export interface CriticalPart {
 }
 
 /** OEE = availability × performance × quality; performance is null without standard times. */
+/* ---------- workstation stops (not machine breakdowns: those are maintenance tickets) ---------- */
+
+export const STOP_REASONS = ['FALTA_MATERIAL', 'FALTA_OPERADOR', 'SETUP', 'AGUARDANDO_PPCP', 'QUALIDADE', 'OUTRO'] as const;
+export type StopReason = (typeof STOP_REASONS)[number];
+export const STOP_REASON_LABEL: Record<StopReason, string> = {
+  FALTA_MATERIAL: 'Falta de material', FALTA_OPERADOR: 'Falta de operador', SETUP: 'Setup / troca de ferramenta',
+  AGUARDANDO_PPCP: 'Aguardando PPCP / desenho', QUALIDADE: 'Problema de qualidade', OUTRO: 'Outro',
+};
+
+export interface WorkstationStop {
+  id: number;
+  workstation_id: number;
+  workstation_name: string;
+  reason: StopReason;
+  notes: string | null;
+  started_at: string;
+  ended_at: string | null;
+  opened_by_name: string | null;
+  closed_by_name: string | null;
+}
+
 export interface OeeRow {
   machine_id: number;
   code: string;
   name: string;
   workstation_name: string | null;
   planned_hours: number;
+  /** Maintenance (machine stopped) plus other workstation stops (material, setup…). */
   downtime_hours: number;
+  /** Part of downtime_hours that came from workstation stops, not maintenance. */
+  other_stop_hours: number;
   run_hours: number;
   standard_hours: number;
   pieces: number;
@@ -278,6 +302,8 @@ export interface TvPanel {
   due_today: TvOrder[];
   late: TvOrder[];
   stopped_machines: Array<{ machine_id: number; code: string; name: string; workstation_name: string | null; order_number: string; opened_at: string; urgency: Urgency }>;
+  /** Workstations stopped for other reasons (falta de material, setup…). */
+  stopped_stations: WorkstationStop[];
   urgent_maintenance: number;
   overdue_preventives: number;
   finished_today: number;

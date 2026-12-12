@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { QualityReport, QualityRow, QualityTotals } from '../../../server/domain/quality.ts';
+import type { ParetoRow, QualityReport, QualityRow, QualityTotals } from '../../../server/domain/quality.ts';
 import { api } from '../api.ts';
-import { Empty, ErrorBox, Field, Kpi, PageHeader, Tabs, useLoad } from '../components/ui.tsx';
+import { useAuth } from '../auth.tsx';
+import { attempt, Empty, ErrorBox, Field, Kpi, PageHeader, Tabs, useLoad } from '../components/ui.tsx';
 import { daysFromToday, fmtQty, today } from '../format.ts';
 
 type Group = 'by_process' | 'by_person' | 'by_item';
@@ -45,11 +46,75 @@ function Donut({ totals }: { totals: QualityTotals }) {
   );
 }
 
-/** Quality indicators from the shop-floor reports: rework %, scrap %, first pass yield. */
+/**
+ * Pareto of pieces per reason: bars sorted from the biggest cause, with its share and the running total.
+ * The causes that add up to the first 80% are flagged: fixing those removes most of the loss.
+ */
+function Pareto({ title, rows, color, unitLabel }: { title: string; rows: ParetoRow[]; color: string; unitLabel: string }) {
+  const max = rows[0]?.quantity ?? 0;
+  return (
+    <section className="card">
+      <div className="card-head"><h2>{title}</h2></div>
+      {rows.length === 0 ? <Empty icon="check">Nenhuma peça {unitLabel} no período.</Empty> : (
+        <ol className="pareto">
+          {rows.map((r, i) => {
+            const vital = i === 0 || rows[i - 1].cumulative < 0.8;
+            return (
+              <li key={r.key} className={vital ? 'pareto-row vital' : 'pareto-row'} title={`${r.label}: ${fmtQty(r.quantity)} peças · ${pct(r.share)} · acumulado ${pct(r.cumulative)}`}>
+                <span className="pareto-label">{r.label}</span>
+                <span className="pareto-track"><span className="pareto-bar" style={{ width: `${max > 0 ? (r.quantity / max) * 100 : 0}%`, background: color }} /></span>
+                <span className="pareto-value"><strong>{fmtQty(r.quantity)}</strong> <span className="muted">{pct(r.share)}</span></span>
+                <span className="pareto-cum muted">acum. {pct(r.cumulative)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {rows.length > 1 && <p className="muted small">Em destaque: os motivos que somam os primeiros 80% das peças.</p>}
+    </section>
+  );
+}
+
+interface DefectReason { id: number; name: string; position: number; active: number }
+
+/** Reasons the operators choose when they report scrap or rework (PPCP / Engenharia keep the list). */
+function ReasonsCard() {
+  const reasons = useLoad(() => api.get<DefectReason[]>('/defect-reasons?all=1'), 'defect-reasons-all');
+  const [name, setName] = useState('');
+  const add = async () => {
+    const created = await attempt(() => api.post('/defect-reasons', { name: name.trim() }), 'Motivo cadastrado');
+    if (created) { setName(''); reasons.reload(); }
+  };
+  const toggle = async (r: DefectReason) => {
+    const done = await attempt(() => api.put(`/defect-reasons/${r.id}`, { name: r.name, active: !r.active }), r.active ? 'Motivo desativado' : 'Motivo reativado');
+    if (done) reasons.reload();
+  };
+  return (
+    <section className="card">
+      <div className="card-head"><h2>Motivos de refugo e retrabalho</h2></div>
+      <ErrorBox error={reasons.error} />
+      <div className="chips">
+        {reasons.data?.map((r) => (
+          <button type="button" key={r.id} className={`chip ${r.active ? '' : 'chip-off'}`} onClick={() => void toggle(r)} title={r.active ? 'Clique para desativar' : 'Clique para reativar'}>
+            {r.name}{r.active ? '' : ' (inativo)'}
+          </button>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: 12 }}>
+        <input className="input" style={{ maxWidth: 280 }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Novo motivo" maxLength={60} />
+        <button type="button" className="btn" disabled={!name.trim()} onClick={() => void add()}>Adicionar</button>
+      </div>
+      <p className="muted small">Desativar tira o motivo da lista do apontamento; o histórico continua com o nome.</p>
+    </section>
+  );
+}
+
+/** Quality indicators from the shop-floor reports: rework %, scrap %, first pass yield, Pareto of reasons. */
 export default function Quality() {
   const [from, setFrom] = useState(daysFromToday(-30));
   const [to, setTo] = useState(today());
   const [group, setGroup] = useState<Group>('by_process');
+  const { can } = useAuth();
   const report = useLoad(() => api.get<QualityReport>(`/quality?from=${from}&to=${to}`), `quality-${from}-${to}`);
   const t = report.data?.totals;
   const rows: QualityRow[] = report.data?.[group] ?? [];
@@ -73,6 +138,10 @@ export default function Quality() {
             <Kpi label="Peças apontadas" value={fmtQty(t.total)} icon="layers" />
           </div>
           <section className="card"><div className="card-head"><h2>Peças por resultado</h2></div><Donut totals={t} /></section>
+          <div className="grid-2">
+            <Pareto title="Refugo por motivo" rows={report.data?.scrap_reasons ?? []} color="var(--danger)" unitLabel="refugada" />
+            <Pareto title="Retrabalho por motivo" rows={report.data?.rework_reasons ?? []} color="var(--warn)" unitLabel="para retrabalho" />
+          </div>
           <section className="card">
             <Tabs<Group> value={group} onChange={setGroup} options={[{ value: 'by_process', label: 'Por processo' }, { value: 'by_person', label: 'Por pessoa' }, { value: 'by_item', label: 'Por item' }]} />
             <div className="table-wrap">
@@ -92,6 +161,7 @@ export default function Quality() {
           </section>
         </>
       ))}
+      {can('quality.reasons') && <ReasonsCard />}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import type { Db } from '../db.ts';
 import { all, nowStamp, one, todayStamp } from './common.ts';
 import type { TvOrder, TvPanel } from './maintenance-types.ts';
+import { listOpenStops } from './workstation-stops.ts';
 
 /* Big screen for the factory floor: today's orders, late ones and machines stopped. */
 
@@ -17,7 +18,7 @@ const OPEN = `o.status NOT IN ('CONCLUIDA','CANCELADA')`;
 
 export async function tvPanel(db: Db): Promise<TvPanel> {
   const today = todayStamp();
-  const [inProgress, dueToday, late, stopped, counts] = await Promise.all([
+  const [inProgress, dueToday, late, stopped, counts, stations] = await Promise.all([
     all<TvOrder>(db, `${ORDER_SELECT} WHERE o.status = 'EM_PRODUCAO' ORDER BY o.priority, o.due_date NULLS LAST, o.id LIMIT ${LIST_LIMIT}`),
     all<TvOrder>(db, `${ORDER_SELECT} WHERE ${OPEN} AND o.due_date = ? ORDER BY o.priority, o.id LIMIT ${LIST_LIMIT}`, today),
     all<TvOrder>(db, `${ORDER_SELECT} WHERE ${OPEN} AND o.due_date < ? ORDER BY o.due_date, o.priority LIMIT ${LIST_LIMIT}`, today),
@@ -35,9 +36,10 @@ export async function tvPanel(db: Db): Promise<TvPanel> {
          (SELECT COUNT(*) FROM mrp.production_orders WHERE status = 'CONCLUIDA' AND finished_at >= ?) AS finished`,
       today, `${today} 00:00:00`,
     ),
+    listOpenStops(db),
   ]);
   return {
-    now: nowStamp(), today, in_progress: inProgress, due_today: dueToday, late, stopped_machines: stopped,
+    now: nowStamp(), today, in_progress: inProgress, due_today: dueToday, late, stopped_machines: stopped, stopped_stations: stations,
     urgent_maintenance: Number(counts?.urgent ?? 0), overdue_preventives: Number(counts?.overdue ?? 0), finished_today: Number(counts?.finished ?? 0),
   };
 }

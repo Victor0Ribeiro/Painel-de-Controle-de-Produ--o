@@ -229,7 +229,8 @@ function StockModal({ itemId, onClose }: { itemId: number; onClose: () => void }
           )}
 
           <div className="modal-foot">
-            <Link className="btn" to={`/roteiros/${data.id}`} onClick={onClose}><Icon name="pencil" size={16} /> Ajustar saldo / cadastro</Link>
+            <Link className="btn" to={`/estoque/ajustes?item=${data.id}`} onClick={onClose}><Icon name="pencil" size={16} /> Pedir ajuste de saldo</Link>
+            <Link className="btn" to={`/roteiros/${data.id}`} onClick={onClose}>Cadastro</Link>
             <button type="button" className="btn btn-primary" onClick={onClose}>Fechar</button>
           </div>
         </>

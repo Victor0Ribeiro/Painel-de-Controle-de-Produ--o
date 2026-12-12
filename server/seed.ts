@@ -65,6 +65,8 @@ const STAFF: Array<[string, string, string, Role[]]> = [
   ['9002', 'Rita', 'Administrativo', ['RH']],
   ['9003', 'Caio', 'Comercial', ['COMERCIAL']],
   ['9004', 'Marcos', 'Manutenção', ['MANUTENCAO']],
+  ['9005', 'Renan', 'Recebimento', ['RECEBIMENTO']],
+  ['9006', 'Bianca', 'Compras', ['COMPRAS']],
 ];
 
 /** Example machines of the maintenance registry: code, name, manufacturer, workstation, loss per hour stopped (R$). */

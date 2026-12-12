@@ -3,13 +3,14 @@ import { badRequest } from './domain/common.ts';
 import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
 import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
 import {
-  CAUSES, CHECK_RESULTS, MAINTENANCE_STATUSES, MAINTENANCE_TYPES, PHOTO_STAGES, PLAN_TYPES, PRIORITIES, RESOURCE_KINDS, URGENCIES,
+  CAUSES, CHECK_RESULTS, MAINTENANCE_STATUSES, MAINTENANCE_TYPES, PHOTO_STAGES, PLAN_TYPES, PRIORITIES, RESOURCE_KINDS, STOP_REASONS, URGENCIES,
 } from './domain/maintenance-types.ts';
 import { MAX_PHOTO_BYTES } from './domain/maintenance.ts';
 import { PURCHASE_STATUSES } from './domain/purchasing.ts';
 import { REPLACEMENT_STATUSES } from './domain/quality.ts';
 import { SALES_STATUSES } from './domain/sales.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
+import { ADJUSTMENT_REASONS, ADJUSTMENT_STATUSES, RECEIPT_STATUSES } from './domain/supply-types.ts';
 import { ROLES } from './permissions.ts';
 
 const id = z.coerce.number().int().positive();
@@ -24,7 +25,7 @@ export const itemSchema = z.object({
   description: text(200).min(1, 'Descrição obrigatória'),
   type: z.enum(ITEM_TYPES),
   unit: text(10).min(1, 'Unidade obrigatória'),
-  stock: z.number().finite().optional(),
+  // No stock here: a new item starts at 0 and balances change only by receiving, production or an approved adjustment.
   active: z.boolean().optional(),
   finish: z.enum(FINISHES).nullable().optional(),
   paintId: optionalId,
@@ -150,13 +151,24 @@ export const reportSchema = z.object({
   notes: text(300).nullable().optional(),
   storageLocation: text(50).nullable().optional(),
   clientKey: z.string().uuid().nullable().optional(),
-});
+  scrapReasonId: optionalId,
+  reworkReasonId: optionalId,
+})
+  .refine((r) => !(r.scrap ?? 0) || r.scrapReasonId != null, { message: 'Escolha o motivo do refugo.', path: ['scrapReasonId'] })
+  .refine((r) => !(r.rework ?? 0) || r.reworkReasonId != null, { message: 'Escolha o motivo do retrabalho.', path: ['reworkReasonId'] });
 
 export const reworkSchema = z.object({
   operatorId: optionalId,
   good: qty,
   scrap: qty,
   notes: text(300).nullable().optional(),
+  scrapReasonId: optionalId,
+}).refine((r) => !(r.scrap ?? 0) || r.scrapReasonId != null, { message: 'Escolha o motivo do refugo.', path: ['scrapReasonId'] });
+
+export const defectReasonSchema = z.object({
+  name: text(60).min(1, 'Nome obrigatório'),
+  position: z.number().int().min(0).max(1000).optional(),
+  active: z.boolean().optional(),
 });
 
 export const decisionSchema = z.object({ note: text(500).nullable().optional() });
@@ -186,7 +198,53 @@ export const purchaseSchema = z.object({
   })).min(1, 'Inclua pelo menos um item').max(200),
 });
 const receiptLines = z.array(z.object({ lineId: id, quantity: z.coerce.number().nonnegative().max(1_000_000) })).min(1).max(200);
-export const receiveSchema = z.object({ lines: receiptLines });
+
+/* ---------- purchase scan, receiving, stock adjustment ---------- */
+
+const unitPrice = z.coerce.number().nonnegative().max(100_000_000).nullable().optional();
+const positiveQty = z.coerce.number().positive('Quantidade deve ser maior que zero').max(1_000_000);
+
+export const scanOrderSchema = z.object({
+  supplierId: id,
+  expectedDate: date.nullable().optional(),
+  lines: z.array(z.object({ lineId: id, quantity: positiveQty, unitPrice })).min(1).max(200),
+});
+
+export const receiptSchema = z.object({
+  purchaseOrderId: id,
+  invoiceNumber: text(20).min(1, 'Informe o número da nota'),
+  invoiceSeries: text(5).nullable().optional(),
+  invoiceDate: date,
+  notes: text(500).nullable().optional(),
+  lines: z.array(z.object({ lineId: id, quantity: z.coerce.number().nonnegative().max(1_000_000), unitPrice })).min(1).max(200),
+});
+export const receiptCheckSchema = z.object({
+  lines: z.array(z.object({ lineId: id, checkedQty: z.coerce.number().nonnegative().max(1_000_000) })).min(1).max(200),
+  notes: text(500).nullable().optional(),
+});
+export const receiptCancelSchema = z.object({ reason: text(300).min(1, 'Informe o motivo do cancelamento') });
+export const receiptStatusQuery = z.enum(RECEIPT_STATUSES).optional();
+
+export const adjustmentSchema = z.object({
+  itemId: id,
+  countedQty: z.coerce.number().nonnegative('A contagem não pode ser negativa').max(100_000_000),
+  reason: z.enum(ADJUSTMENT_REASONS),
+  notes: text(500).min(1, 'Explique o motivo do ajuste'),
+});
+export const adjustmentQuery = z.object({
+  status: z.enum(ADJUSTMENT_STATUSES).optional(),
+  mine: z.enum(['1']).optional(),
+});
+export const adjustmentRejectSchema = z.object({ note: text(500).min(1, 'Informe o motivo da reprovação') });
+
+/* ---------- workstation stops and capacity ---------- */
+
+export const stopSchema = z.object({
+  workstationId: id,
+  reason: z.enum(STOP_REASONS),
+  notes: text(300).nullable().optional(),
+});
+export const workstationHoursSchema = z.object({ hoursPerDay: z.coerce.number().positive().max(24) });
 export const safetyOrderSchema = z.object({ itemId: id, quantity: z.coerce.number().positive().max(1_000_000) });
 export const purchaseStatusQuery = z.enum(PURCHASE_STATUSES).optional();
 export const shipSchema = z.object({

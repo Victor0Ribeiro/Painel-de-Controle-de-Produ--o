@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { DefectReason } from '../../../server/domain/defect-reasons.ts';
 import type { OrderDetail, OrderOperation } from '../../../server/domain/orders.ts';
 import { api } from '../api.ts';
 import { fmtQty } from '../format.ts';
@@ -18,6 +19,40 @@ export interface ReportTarget {
 }
 
 const toNumber = (value: string): number => Number(value.replace(',', '.')) || 0;
+
+const REASONS_CACHE = 'mrp.defect-reasons';
+
+/** Active scrap/rework reasons; the last list is kept on the phone so reporting works offline. */
+function useDefectReasons(): DefectReason[] {
+  const [reasons, setReasons] = useState<DefectReason[]>(() => {
+    try { return JSON.parse(localStorage.getItem(REASONS_CACHE) ?? '[]') as DefectReason[]; } catch { return []; }
+  });
+  useEffect(() => {
+    let active = true;
+    api.get<DefectReason[]>('/defect-reasons')
+      .then((list) => {
+        if (!active) return;
+        setReasons(list);
+        localStorage.setItem(REASONS_CACHE, JSON.stringify(list));
+      })
+      .catch(() => { /* offline: keep the cached list */ });
+    return () => { active = false; };
+  }, []);
+  return reasons;
+}
+
+function ReasonSelect({ label, value, onChange, reasons }: { label: string; value: string; onChange: (v: string) => void; reasons: DefectReason[] }) {
+  return (
+    <Field label={label}>
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Escolha o motivo</option>
+        {reasons.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+      </select>
+    </Field>
+  );
+}
+
+const reasonId = (value: string): number | null => (value ? Number(value) : null);
 
 /** Step data straight from the server: how many pieces reached it and how many are left to report. */
 export function useStep(operationId: number) {
@@ -66,15 +101,18 @@ function ReworkForm({ order, op, operatorId, onDone, big }: {
 }) {
   const [good, setGood] = useState(String(op.qty_rework_pending));
   const [scrap, setScrap] = useState('0');
+  const [scrapReason, setScrapReason] = useState('');
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const reasons = useDefectReasons();
   const total = toNumber(good) + toNumber(scrap);
   const tooMuch = total > op.qty_rework_pending + 1e-9;
-  const invalid = total <= 0 || tooMuch || (toNumber(scrap) > 0 && !notes.trim());
+  const invalid = total <= 0 || tooMuch || (toNumber(scrap) > 0 && !scrapReason);
   const submit = async () => {
     setBusy(true);
     const result = await attempt(() => api.post<OrderDetail>(`/operations/${op.id}/rework`, {
       operatorId: operatorId ?? null, good: toNumber(good), scrap: toNumber(scrap), notes: notes.trim() || null,
+      scrapReasonId: toNumber(scrap) > 0 ? reasonId(scrapReason) : null,
     }), 'Retrabalho apontado');
     setBusy(false);
     if (result) onDone(result);
@@ -99,7 +137,10 @@ function ReworkForm({ order, op, operatorId, onDone, big }: {
         {field('Refugo', scrap, setScrap, 'Sem conserto: vai para reposição')}
       </div>
       {toNumber(scrap) > 0 && (
-        <Field label="Motivo do refugo"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: empenou na solda" /></Field>
+        <>
+          <ReasonSelect label="Motivo do refugo" value={scrapReason} onChange={setScrapReason} reasons={reasons} />
+          <Field label="Observação (opcional)"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: empenou na solda" /></Field>
+        </>
       )}
       {tooMuch && <p className="error-box" style={{ margin: 0 }}>Só há {fmtQty(op.qty_rework_pending)} {order.unit} aguardando retrabalho.</p>}
       <button type="button" className={`btn btn-ok ${big ? 'btn-lg' : ''}`} disabled={invalid || busy} onClick={() => void submit()}>
@@ -120,13 +161,17 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
   const [good, setGood] = useState(String(op.qty_remaining));
   const [rework, setRework] = useState('0');
   const [scrap, setScrap] = useState('0');
+  const [scrapReason, setScrapReason] = useState('');
+  const [reworkReason, setReworkReason] = useState('');
   const [notes, setNotes] = useState('');
   const [location, setLocation] = useState('');
   const [busy, setBusy] = useState(false);
+  const reasons = useDefectReasons();
   const isStorage = op.process_code === 'ENDERECAMENTO';
   const total = toNumber(good) + toNumber(rework) + toNumber(scrap);
   const tooMuch = total > op.qty_remaining + 1e-9;
-  const invalid = total <= 0 || tooMuch || (isStorage && !location.trim()) || (toNumber(scrap) > 0 && !notes.trim());
+  const missingReason = (toNumber(scrap) > 0 && !scrapReason) || (toNumber(rework) > 0 && !reworkReason);
+  const invalid = total <= 0 || tooMuch || (isStorage && !location.trim()) || missingReason;
 
   const submit = async () => {
     setBusy(true);
@@ -135,6 +180,8 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
     const body = {
       operatorId: operatorId ?? null, good: toNumber(good), rework: toNumber(rework), scrap: toNumber(scrap),
       notes: notes.trim() || null, storageLocation: isStorage ? location.trim() : null,
+      scrapReasonId: toNumber(scrap) > 0 ? reasonId(scrapReason) : null,
+      reworkReasonId: toNumber(rework) > 0 ? reasonId(reworkReason) : null,
     };
     try {
       const result = await api.post<OrderDetail>(`/operations/${op.id}/report`, { ...body, clientKey });
@@ -179,8 +226,10 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
         {!isStorage && qtyInput('Retrabalho', rework, setRework, 'Ficam aqui até apontar o retrabalho')}
         {qtyInput('Refugo', scrap, setScrap, 'Perdidas: vai para reposição')}
       </div>
-      {toNumber(scrap) > 0 && (
-        <Field label="Motivo do refugo"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: trinca na solda" /></Field>
+      {toNumber(rework) > 0 && <ReasonSelect label="Motivo do retrabalho" value={reworkReason} onChange={setReworkReason} reasons={reasons} />}
+      {toNumber(scrap) > 0 && <ReasonSelect label="Motivo do refugo" value={scrapReason} onChange={setScrapReason} reasons={reasons} />}
+      {(toNumber(scrap) > 0 || toNumber(rework) > 0) && (
+        <Field label="Observação (opcional)"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: trinca na solda" /></Field>
       )}
       {isStorage && (
         <Field label="Endereço de armazenagem" hint="Ex.: A-03-02 (rua-prédio-nível)">

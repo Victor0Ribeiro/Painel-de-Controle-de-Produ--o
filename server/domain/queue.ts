@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts';
 import { all, badRequest, conflict, logEvent, notFound, one, run, tx } from './common.ts';
+import type { StopReason } from './maintenance-types.ts';
 import { getOperator, isShopFloor } from './resources.ts';
 
 export interface QueueEntry {
@@ -21,7 +22,11 @@ export interface QueueEntry {
   unit: string;
   process_code: string;
   process_name: string;
+  workstation_id: number | null;
   workstation_name: string | null;
+  /** Open stop of the workstation for another reason (falta de material, setup…); informative, does not block. */
+  station_stop: StopReason | null;
+  station_stop_id: number | null;
   co_operators: string | null;
   blocking_count: number;
   /** Closest earlier production step still open. */
@@ -71,7 +76,9 @@ const ACTIVE_ENTRY_SELECT = `
          op.id AS operation_id, op.seq, op.status, op.started_at, op.std_minutes,
          o.id AS order_id, o.number AS order_number, o.quantity, o.priority, o.due_date,
          i.code AS item_code, i.description AS item_description, i.unit,
-         p.code AS process_code, p.name AS process_name, w.name AS workstation_name,
+         p.code AS process_code, p.name AS process_name, op.workstation_id, w.name AS workstation_name,
+         (SELECT s.reason FROM mrp.workstation_stops s WHERE s.workstation_id = op.workstation_id AND s.ended_at IS NULL) AS station_stop,
+         (SELECT s.id FROM mrp.workstation_stops s WHERE s.workstation_id = op.workstation_id AND s.ended_at IS NULL) AS station_stop_id,
          (SELECT string_agg(x.name, ', ' ORDER BY x.name) FROM mrp.operation_assignments a2 JOIN mrp.operators x ON x.id = a2.operator_id
             WHERE a2.operation_id = op.id AND a2.operator_id <> a.operator_id) AS co_operators,
          ${GATE_COLUMNS}

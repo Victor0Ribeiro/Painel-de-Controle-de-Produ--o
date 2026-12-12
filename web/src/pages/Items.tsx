@@ -66,7 +66,7 @@ export default function Items() {
 }
 
 function NewItemModal({ onClose, onCreated }: { onClose: () => void; onCreated: (item: ItemDetail) => void }) {
-  const [form, setForm] = useState({ code: '', description: '', type: 'ACABADO', unit: 'un', stock: '0' });
+  const [form, setForm] = useState({ code: '', description: '', type: 'ACABADO', unit: 'un' });
   const [finish, setFinish] = useState<{ finish: Finish; paintId: number | null }>({ finish: 'SEM', paintId: null });
   const produced = MANUFACTURED_TYPES.includes(form.type);
   // Suggests the next free code; it can be changed.
@@ -75,7 +75,7 @@ function NewItemModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
   }, []);
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }));
   const save = async () => {
-    const body = { ...form, stock: Number(form.stock.replace(',', '.')) || 0, ...(produced ? finish : { finish: null, paintId: null }) };
+    const body = { ...form, ...(produced ? finish : { finish: null, paintId: null }) };
     const item = await attempt(() => api.post<ItemDetail>('/items', body), 'Item cadastrado');
     if (item) onCreated(item);
   };
@@ -95,7 +95,6 @@ function NewItemModal({ onClose, onCreated }: { onClose: () => void; onCreated: 
             {Object.entries(ITEM_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Field>
-        <Field label="Estoque inicial"><input className="input" inputMode="decimal" value={form.stock} onChange={set('stock')} /></Field>
       </div>
       {produced && <FinishFields finish={finish.finish} paintId={finish.paintId} onChange={setFinish} />}
       <div className="modal-foot">

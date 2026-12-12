@@ -48,6 +48,9 @@ const MaintenanceNew = lazy(() => import('./pages/MaintenanceNew.tsx'));
 const MaintenanceReport = lazy(() => import('./pages/MaintenanceReport.tsx'));
 const MaintenancePlans = lazy(() => import('./pages/MaintenancePlans.tsx'));
 const TvPanel = lazy(() => import('./pages/TvPanel.tsx'));
+const Receiving = lazy(() => import('./pages/Receiving.tsx'));
+const StockAdjustments = lazy(() => import('./pages/StockAdjustments.tsx'));
+const Capacity = lazy(() => import('./pages/Capacity.tsx'));
 
 const Loading = () => <p className="empty">Carregando…</p>;
 
@@ -75,6 +78,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
     screens: [
       { to: '/compras', label: 'Compras', icon: 'package', access: 'purchases.read', element: <Purchasing /> },
       { to: '/fornecedores', label: 'Fornecedores', icon: 'users', access: 'purchases.read', element: <Suppliers /> },
+      { to: '/recebimento', label: 'Recebimento', short: 'Receber', icon: 'download', access: 'receiving.read', element: <Receiving /> },
     ],
   },
   {
@@ -83,6 +87,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
       { to: '/', label: 'Painel', short: 'Painel', icon: 'dashboard', end: true, access: 'reports.read', element: <Dashboard /> },
       { to: '/ordens', label: 'Ordens de produção', short: 'Ordens', icon: 'orders', access: 'orders.read', element: <Orders /> },
       { to: '/roteiros', label: 'Roteiros de item', icon: 'routing', access: 'items.read', element: <Items /> },
+      { to: '/carga', label: 'Carga por posto', icon: 'layers', access: 'capacity.read', element: <Capacity /> },
       { to: '/reposicoes', label: 'Reposição de refugo', short: 'Reposição', icon: 'rotate', access: 'orders.read', element: <Replacements /> },
       { to: '/tintas', label: 'Tintas', icon: 'brush', access: 'paints.write', element: <Paints /> },
     ],
@@ -91,7 +96,8 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
     title: 'Chão de fábrica',
     screens: [
       { to: '/almoxarifado', label: 'Almoxarifado', short: 'Separação', icon: 'package', access: 'picking', element: <Picking /> },
-      { to: '/estoque', label: 'Estoque', icon: 'warehouse', access: 'stock.read', element: <Stock /> },
+      { to: '/estoque', label: 'Estoque', icon: 'warehouse', end: true, access: 'stock.read', element: <Stock /> },
+      { to: '/estoque/ajustes', label: 'Ajustes de estoque', icon: 'pencil', access: 'stock.adjust.request', element: <StockAdjustments /> },
       { to: '/producao', label: 'Linha de produção', short: 'Linha', icon: 'factory', access: 'production.board', element: <Production /> },
       { to: '/sequencias', label: 'Sequência por pessoa', icon: 'queue', access: 'production.assign', element: <Sequences /> },
       { to: '/ler-qr', label: 'Ler QR da etapa', short: 'Ler QR', icon: 'search', access: 'production.report', element: <ScanQr /> },

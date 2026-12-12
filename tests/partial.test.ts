@@ -139,7 +139,10 @@ describe('apontamento parcial (fase 3)', () => {
     if (!first) throw new Error('sem etapa');
     const view = await shop.get(`/api/operations/${first.id}`);
     expect(view.body.order.number).toBe(order.number);
-    const res = await shop.post(`/api/operations/${first.id}/report`).send({ good: 3, scrap: 1 });
+    // Scrap needs a reason from the list.
+    expect((await shop.post(`/api/operations/${first.id}/report`).send({ good: 3, scrap: 1 })).status).toBe(400);
+    const [reason] = (await shop.get('/api/defect-reasons')).body;
+    const res = await shop.post(`/api/operations/${first.id}/report`).send({ good: 3, scrap: 1, scrapReasonId: reason.id });
     expect(res.status).toBe(200);
     const [request] = (await shop.get('/api/replacements?status=PENDENTE')).body;
     expect((await shop.post(`/api/replacements/${request.id}/approve`)).status).toBe(403);

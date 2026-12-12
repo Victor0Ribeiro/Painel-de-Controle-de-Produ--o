@@ -133,11 +133,28 @@ export interface QualityTotals {
 
 export interface QualityRow extends QualityTotals { key: string; label: string }
 
+/** One bar of a Pareto chart: pieces for the reason, its share and the running share (largest first). */
+export interface ParetoRow { key: string; label: string; quantity: number; share: number; cumulative: number }
+
 export interface QualityReport {
   totals: QualityTotals;
   by_process: QualityRow[];
   by_person: QualityRow[];
   by_item: QualityRow[];
+  /** Pieces scrapped / sent to rework per reason (reports from before reasons existed count as "Sem motivo"). */
+  scrap_reasons: ParetoRow[];
+  rework_reasons: ParetoRow[];
+}
+
+export function pareto(rows: Array<{ key: string; label: string; quantity: number }>): ParetoRow[] {
+  const sorted = rows.map((r) => ({ ...r, quantity: Number(r.quantity) || 0 })).filter((r) => r.quantity > 0)
+    .sort((a, b) => b.quantity - a.quantity || a.label.localeCompare(b.label));
+  const total = sorted.reduce((sum, r) => sum + r.quantity, 0);
+  let running = 0;
+  return sorted.map((r) => {
+    running += r.quantity;
+    return { ...r, share: rate(r.quantity, total), cumulative: rate(running, total) };
+  });
 }
 
 const rate = (part: number, total: number): number => (total > 0 ? Math.round((part / total) * 10000) / 10000 : 0);
@@ -166,10 +183,20 @@ export async function qualityReport(db: Db, from: string, to: string): Promise<Q
       from, end,
     )).map((row) => ({ key: String(row.key), label: row.label, ...withRates(row) }));
   const [total] = await all<{ good: number; rework: number; scrap: number }>(db, `SELECT ${sums} FROM mrp.operation_reports r WHERE ${range}`, from, end);
+  const byReason = async (column: 'scrap_reason_id' | 'rework_reason_id', quantity: string, extra: string) => pareto(await all<{ key: string; label: string; quantity: number }>(
+    db,
+    `SELECT COALESCE(CAST(d.id AS text), '-') AS key, COALESCE(d.name, 'Sem motivo') AS label, SUM(${quantity}) AS quantity
+     FROM mrp.operation_reports r LEFT JOIN mrp.defect_reasons d ON d.id = r.${column}
+     WHERE ${range} ${extra} GROUP BY 1, 2`,
+    from, end,
+  ));
   return {
     totals: withRates(total ?? { good: 0, rework: 0, scrap: 0 }),
     by_process: await grouped('p.code', 'p.name', 'JOIN mrp.order_operations op ON op.id = r.operation_id JOIN mrp.processes p ON p.id = op.process_id'),
     by_person: await grouped("COALESCE(CAST(r.operator_id AS text), '-')", "COALESCE(opr.name, 'Sem pessoa')", 'LEFT JOIN mrp.operators opr ON opr.id = r.operator_id'),
     by_item: await grouped('i.code', "i.code || ' ' || i.description", 'JOIN mrp.production_orders o ON o.id = r.order_id JOIN mrp.items i ON i.id = o.item_id'),
+    scrap_reasons: await byReason('scrap_reason_id', 'r.scrap', 'AND r.scrap > 0'),
+    // Rework is counted when the piece is sent to rework (production reports), not again at its result.
+    rework_reasons: await byReason('rework_reason_id', 'r.rework', "AND r.kind = 'PRODUCAO' AND r.rework > 0"),
   };
 }

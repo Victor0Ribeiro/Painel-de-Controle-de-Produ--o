@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { URGENCY_LABEL, type TvOrder, type TvPanel as Panel } from '../../../server/domain/maintenance-types.ts';
+import { STOP_REASON_LABEL, URGENCY_LABEL, type TvOrder, type TvPanel as Panel } from '../../../server/domain/maintenance-types.ts';
 import { api } from '../api.ts';
 import { Icon } from '../components/icons.tsx';
 import { ageOf } from '../components/MaintenanceUi.tsx';
@@ -60,6 +60,19 @@ export default function TvPanel() {
                   <div>
                     <div className="tv-stop-name">{m.code} · {m.name}</div>
                     <div>{m.workstation_name ?? 'sem posto'} · {URGENCY_LABEL[m.urgency]} · parada {ageOf(m.opened_at)} · {m.order_number}</div>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+          {data.stopped_stations.length > 0 && (
+            <section className="tv-stopped tv-stopped-warn">
+              {data.stopped_stations.map((s) => (
+                <div key={s.id} className="tv-stop">
+                  <Icon name="clock" size={28} />
+                  <div>
+                    <div className="tv-stop-name">{s.workstation_name} · posto parado</div>
+                    <div>{STOP_REASON_LABEL[s.reason]}{s.notes ? ` · ${s.notes}` : ''} · {ageOf(s.started_at)}</div>
                   </div>
                 </div>
               ))}

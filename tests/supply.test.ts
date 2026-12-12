@@ -48,18 +48,23 @@ describe('compras (fase 5)', () => {
     expect(after).toBeUndefined();
   });
 
-  it('recebimento parcial e total soma no estoque; OC recebida não cancela', async () => {
+  it('recebimento parcial e total (pela nota) soma no estoque; OC recebida não cancela', async () => {
     const ctx = await setup();
     const before = await stockOf(ctx.db, ctx.material.code);
     const po = (await ctx.ppcp.post('/api/purchase-orders').send({ supplierId: ctx.supplier.id, lines: [{ itemId: ctx.material.id, quantity: 10 }] })).body;
     const lineId = po.lines[0].id;
-    const partial = (await ctx.ppcp.post(`/api/purchase-orders/${po.id}/receive`).send({ lines: [{ lineId, quantity: 4 }] })).body;
-    expect(partial.status).toBe('PARCIAL');
-    expect((await ctx.ppcp.post(`/api/purchase-orders/${po.id}/receive`).send({ lines: [{ lineId, quantity: 7 }] })).status).toBe(400);
-    const full = (await ctx.ppcp.post(`/api/purchase-orders/${po.id}/receive`).send({ lines: [{ lineId, quantity: 6 }] })).body;
-    expect(full.status).toBe('RECEBIDA');
+    const note = async (invoiceNumber: string, quantity: number) => ctx.ppcp.post('/api/receipts').send({ purchaseOrderId: po.id, invoiceNumber, invoiceDate: future(0), lines: [{ lineId, quantity }] });
+    const first = (await note('100', 4)).body;
+    await ctx.ppcp.post(`/api/receipts/${first.id}/check`).send({ lines: [{ lineId: first.lines[0].id, checkedQty: 4 }] });
+    expect((await ctx.ppcp.get(`/api/purchase-orders/${po.id}`)).body.status).toBe('PARCIAL');
+    expect((await note('101', 7)).status).toBe(400);
+    const second = (await note('101', 6)).body;
+    await ctx.ppcp.post(`/api/receipts/${second.id}/check`).send({ lines: [{ lineId: second.lines[0].id, checkedQty: 6 }] });
+    expect((await ctx.ppcp.get(`/api/purchase-orders/${po.id}`)).body.status).toBe('RECEBIDA');
     expect(await stockOf(ctx.db, ctx.material.code)).toBe(before + 10);
     expect((await ctx.ppcp.post(`/api/purchase-orders/${po.id}/cancel`)).status).toBe(409);
+    // The old direct receiving on the OC no longer exists: everything goes through a note.
+    expect((await ctx.ppcp.post(`/api/purchase-orders/${po.id}/receive`).send({ lines: [{ lineId, quantity: 1 }] })).status).toBe(404);
   });
 
   it('não compra item fabricado; fabricado abaixo da segurança vira OP de origem OS', async () => {
@@ -75,13 +80,18 @@ describe('compras (fase 5)', () => {
     expect((await getOrder(ctx.db, op.id)).origin).toBe('OS');
   });
 
-  it('Produção não vê compras; Logística recebe mas não cria OC', async () => {
+  it('Produção não vê compras; Logística só consulta notas; Recebimento lança a nota mas não cria OC', async () => {
     const ctx = await setup();
     expect((await (await badgeAgent(ctx.app, '1002')).get('/api/purchase-orders')).status).toBe(403);
     const logistics = await badgeAgent(ctx.app, '1001');
+    const receiving = await badgeAgent(ctx.app, '9005');
     expect((await logistics.post('/api/purchase-orders').send({ supplierId: ctx.supplier.id, lines: [{ itemId: ctx.material.id, quantity: 1 }] })).status).toBe(403);
+    expect((await receiving.post('/api/purchase-orders').send({ supplierId: ctx.supplier.id, lines: [{ itemId: ctx.material.id, quantity: 1 }] })).status).toBe(403);
     const po = (await ctx.ppcp.post('/api/purchase-orders').send({ supplierId: ctx.supplier.id, lines: [{ itemId: ctx.material.id, quantity: 1 }] })).body;
-    expect((await logistics.post(`/api/purchase-orders/${po.id}/receive`).send({ lines: [{ lineId: po.lines[0].id, quantity: 1 }] })).status).toBe(200);
+    const body = { purchaseOrderId: po.id, invoiceNumber: '55', invoiceDate: future(0), lines: [{ lineId: po.lines[0].id, quantity: 1 }] };
+    expect((await logistics.post('/api/receipts').send(body)).status).toBe(403);
+    expect((await logistics.get('/api/receipts')).status).toBe(200);
+    expect((await receiving.post('/api/receipts').send(body)).status).toBe(201);
   });
 });
 

@@ -334,7 +334,7 @@ function MaterialModal({ parentId, steps, processes, initialStepKey, mat, taken,
 }
 
 const toDataForm = (item: ItemDetail) => ({
-  code: item.code, description: item.description, type: item.type as string, unit: item.unit, stock: String(item.stock), active: !!item.active,
+  code: item.code, description: item.description, type: item.type as string, unit: item.unit, active: !!item.active,
   finish: (item.finish ?? 'SEM') as Finish, paintId: item.paint_id,
 });
 
@@ -344,7 +344,7 @@ function ItemDataForm({ item, onSaved }: { item: ItemDetail; onSaved: (i: ItemDe
   const produced = MANUFACTURED_TYPES.includes(form.type);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm((f) => ({ ...f, [key]: value }));
   const save = async () => {
-    const body = { ...form, stock: Number(form.stock.replace(',', '.')) || 0, finish: produced ? form.finish : null, paintId: produced ? form.paintId : null };
+    const body = { ...form, finish: produced ? form.finish : null, paintId: produced ? form.paintId : null };
     const updated = await attempt(() => api.put<ItemDetail>(`/items/${item.id}`, body), 'Dados salvos');
     if (updated) onSaved(updated);
   };
@@ -358,7 +358,9 @@ function ItemDataForm({ item, onSaved }: { item: ItemDetail; onSaved: (i: ItemDe
             {Object.entries(ITEM_TYPE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </Field>
-        <Field label="Saldo em estoque" hint="Ajuste de inventário"><input className="input" inputMode="decimal" value={form.stock} onChange={(e) => set('stock', e.target.value)} /></Field>
+        <Field label="Saldo em estoque" hint="Muda só por recebimento, produção ou ajuste aprovado">
+          <div className="row"><strong>{fmtQty(item.stock)} {item.unit}</strong><Link className="btn btn-sm" to={`/estoque/ajustes?item=${item.id}`}>Pedir ajuste</Link></div>
+        </Field>
       </div>
       <div style={{ marginTop: 14 }}><Field label="Descrição"><input className="input" value={form.description} onChange={(e) => set('description', e.target.value)} /></Field></div>
       {produced && <div style={{ marginTop: 14 }}><FinishFields finish={form.finish} paintId={form.paintId} onChange={(v) => setForm((f) => ({ ...f, ...v }))} /></div>}

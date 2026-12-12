@@ -2,6 +2,7 @@ import type { Db } from '../db.ts';
 import { currentActor } from '../context.ts';
 import { all, badRequest, conflict, insert, lockOrder, logEvent, notFound, nowStamp, one, run, tx } from './common.ts';
 import { getOrder, getOrderRow, operationGate, type OrderDetail, type OrderStatus } from './orders.ts';
+import { activeReasonName } from './defect-reasons.ts';
 import { openReplacementRequest } from './quality.ts';
 import { getOperator } from './resources.ts';
 
@@ -221,6 +222,9 @@ export interface ReportInput {
   rework?: number;
   scrap?: number;
   notes?: string | null;
+  /** Why pieces were scrapped / sent to rework (defect_reasons); the API requires them when there is scrap / rework. */
+  scrapReasonId?: number | null;
+  reworkReasonId?: number | null;
   storageLocation?: string | null;
   /** Set by the phone for each report; a report sent again (after the connection dropped) is ignored. */
   clientKey?: string | null;
@@ -246,6 +250,8 @@ async function applyReport(t: Db, op: OperationState, input: ReportInput): Promi
   if (total > step.remaining + EPSILON) {
     throw badRequest(`${op.process_name}: só há ${step.remaining} ${order.unit} para apontar (chegaram ${step.input}, já apontadas ${roundQty(step.qty_done + step.qty_scrap)}).`);
   }
+  const scrapReason = scrap > 0 ? await activeReasonName(t, input.scrapReasonId, 'refugo') : null;
+  const reworkReason = rework > 0 ? await activeReasonName(t, input.reworkReasonId, 'retrabalho') : null;
   const location = input.storageLocation?.trim() ?? '';
   if (rework > 0 && op.process_code === 'ENDERECAMENTO') throw badRequest('O endereçamento não tem retrabalho: aponte boas ou refugo.');
   if (op.process_code === 'ENDERECAMENTO') {
@@ -261,26 +267,36 @@ async function applyReport(t: Db, op: OperationState, input: ReportInput): Promi
   const actorId = currentActor()?.id ?? null;
   const reportId = await insert(
     t,
-    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, client_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, client_key, scrap_reason_id, rework_reason_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     op.id, op.order_id, input.operatorId ?? actorId, good, rework, scrap, input.notes?.trim() || null, nowStamp(), actorId, input.clientKey ?? null,
+    scrapReason ? input.scrapReasonId ?? null : null, reworkReason ? input.reworkReasonId ?? null : null,
   );
-  const parts = [good && `${good} boas`, rework && `${rework} para retrabalho`, scrap && `${scrap} refugo`].filter(Boolean).join(', ');
+  const parts = [
+    good && `${good} boas`,
+    rework && `${rework} para retrabalho${reworkReason ? ` (${reworkReason})` : ''}`,
+    scrap && `${scrap} refugo${scrapReason ? ` (${scrapReason})` : ''}`,
+  ].filter(Boolean).join(', ');
   const where = location ? ` (endereço ${location})` : '';
   await logEvent(t, {
     orderId: op.order_id, operationId: op.id, operatorId: input.operatorId ?? null, type: 'FIM',
     message: `${op.process_name} apontada: ${parts} ${order.unit}${await operatorSuffix(t, input.operatorId)}${where}`,
   });
-  if (scrap > 0) await openReplacementRequest(t, { orderId: op.order_id, operationId: op.id, reportId, quantity: scrap, reason: input.notes ?? null });
+  if (scrap > 0) await openReplacementRequest(t, { orderId: op.order_id, operationId: op.id, reportId, quantity: scrap, reason: reasonText(scrapReason, input.notes) });
   await closeSteps(t, op.order_id);
   await recomputeOrderStatus(t, op.order_id);
 }
+
+/** Reason shown on the replacement request: the chosen reason plus the operator's note. */
+const reasonText = (reason: string | null, notes: string | null | undefined): string | null =>
+  [reason, notes?.trim()].filter(Boolean).join(' — ') || null;
 
 export interface ReworkInput {
   operatorId?: number | null;
   good?: number;
   scrap?: number;
   notes?: string | null;
+  scrapReasonId?: number | null;
 }
 
 /**
@@ -294,6 +310,7 @@ export async function reportRework(db: Db, operationId: number, input: ReworkInp
     const scrap = roundQty(input.scrap ?? 0);
     if (good < 0 || scrap < 0) throw badRequest('Quantidades não podem ser negativas.');
     if (good + scrap <= 0) throw badRequest('Informe quantas peças ficaram boas e quantas foram refugadas no retrabalho.');
+    const scrapReason = scrap > 0 ? await activeReasonName(t, input.scrapReasonId, 'refugo') : null;
     const step = (await productionFlow(t, op.order_id)).find((s) => s.id === op.id);
     if (!step) throw notFound('Etapa');
     const order = await getOrderRow(t, op.order_id);
@@ -309,16 +326,16 @@ export async function reportRework(db: Db, operationId: number, input: ReworkInp
     const actorId = currentActor()?.id ?? null;
     const reportId = await insert(
       t,
-      `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, kind)
-       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'RETRABALHO')`,
-      op.id, op.order_id, input.operatorId ?? actorId, good, scrap, input.notes?.trim() || null, nowStamp(), actorId,
+      `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, kind, scrap_reason_id)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'RETRABALHO', ?)`,
+      op.id, op.order_id, input.operatorId ?? actorId, good, scrap, input.notes?.trim() || null, nowStamp(), actorId, scrapReason ? input.scrapReasonId ?? null : null,
     );
-    const parts = [good && `${good} recuperadas`, scrap && `${scrap} refugadas`].filter(Boolean).join(', ');
+    const parts = [good && `${good} recuperadas`, scrap && `${scrap} refugadas${scrapReason ? ` (${scrapReason})` : ''}`].filter(Boolean).join(', ');
     await logEvent(t, {
       orderId: op.order_id, operationId: op.id, operatorId: input.operatorId ?? null, type: 'FIM',
       message: `Retrabalho em ${op.process_name}: ${parts} ${order.unit}${await operatorSuffix(t, input.operatorId)}`,
     });
-    if (scrap > 0) await openReplacementRequest(t, { orderId: op.order_id, operationId: op.id, reportId, quantity: scrap, reason: input.notes ?? 'Refugo no retrabalho' });
+    if (scrap > 0) await openReplacementRequest(t, { orderId: op.order_id, operationId: op.id, reportId, quantity: scrap, reason: reasonText(scrapReason, input.notes) ?? 'Refugo no retrabalho' });
     await closeSteps(t, op.order_id);
     await recomputeOrderStatus(t, op.order_id);
     return op.order_id;
