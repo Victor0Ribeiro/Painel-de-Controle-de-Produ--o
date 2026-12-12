@@ -73,8 +73,10 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 ## As telas
 
 O menu é dividido por área: **Vendas**, **Compras e estoque**, **Planejamento**, **Produção**,
-**Qualidade e indicadores**, **Manutenção** e **Pessoas e cadastros**. No celular, a barra de baixo mostra as telas
-mais usadas por quem tá logado.
+**Qualidade e indicadores**, **Manutenção** e **Pessoas e cadastros**. Cada área abre e fecha (sanfona), no PC e
+no celular, e o sistema lembra quais ficaram abertas. A área e a tela em que você está ficam destacadas em laranja,
+e no PC o topo da página mostra o caminho (ex.: *Planejamento › Ordens de produção*). No celular, a barra de baixo
+mostra as telas mais usadas por quem tá logado.
 
 - **Início.** A primeira tela é uma caixa "sanfona" por área, só das áreas do perfil da pessoa. Fechada, a caixa
   já mostra os avisos (pedidos esperando aprovação, OPs atrasadas, notas a conferir, chamados urgentes…); aberta,

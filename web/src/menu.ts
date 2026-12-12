@@ -122,3 +122,15 @@ export function bottomScreens(me: Me): MenuScreen[] {
     .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
     .slice(0, BOTTOM_NAV_SIZE);
 }
+
+/** Screen of the menu that the path belongs to (detail pages count as their list), with its area. */
+export function currentScreen(areas: MenuArea[], pathname: string): { area: MenuArea; screen: MenuScreen } | null {
+  let best: { area: MenuArea; screen: MenuScreen } | null = null;
+  for (const area of areas) {
+    for (const screen of area.screens) {
+      const hit = screen.end ? pathname === screen.to : pathname === screen.to || pathname.startsWith(`${screen.to}/`);
+      if (hit && (!best || screen.to.length > best.screen.to.length)) best = { area, screen };
+    }
+  }
+  return best;
+}

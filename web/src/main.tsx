@@ -6,7 +6,7 @@ import { GlobalSearch } from './components/GlobalSearch.tsx';
 import { Icon, type IconName } from './components/icons.tsx';
 import { Avatar, Toaster } from './components/ui.tsx';
 import { AuthGate, useAuth, type Me } from './auth.tsx';
-import { bottomScreens, HOME_SCREEN, visibleAreas } from './menu.ts';
+import { bottomScreens, currentScreen, HOME_SCREEN, visibleAreas } from './menu.ts';
 import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './theme.ts';
 import { usePersisted } from './usePersisted.ts';
 import { OfflineReports } from './components/OfflineReports.tsx';
@@ -159,12 +159,18 @@ function Shell() {
     window.addEventListener('keydown', onKey);
     return () => { document.body.classList.remove('menu-locked'); window.removeEventListener('keydown', onKey); };
   }, [menuOpen]);
-  // On phones the groups are collapsible (the menu is long); the group of the current screen starts open.
+  // Menu groups fold on every screen size. The choice is kept per device; the group of the current
+  // screen starts open and reopens when you arrive at it from elsewhere (search, shortcuts).
   const areas = visibleAreas(me);
-  const activeGroup = areas.find((g) => g.screens.some((s) => (s.end ? location.pathname === s.to : location.pathname.startsWith(s.to))))?.title ?? null;
-  const [openGroups, setOpenGroups] = useState<string[]>([]);
-  const isGroupOpen = (title: string) => openGroups.includes(title) || title === activeGroup;
-  const toggleGroup = (title: string) => setOpenGroups((list) => (isGroupOpen(title) ? list.filter((t) => t !== title) : [...list, title]));
+  const current = currentScreen(areas, location.pathname);
+  const activeGroup = current?.area.title ?? null;
+  const [navOpen, setNavOpen] = usePersisted<Record<string, boolean>>('mrp.nav.open', {});
+  const isGroupOpen = (title: string) => navOpen[title] ?? title === activeGroup;
+  const toggleGroup = (title: string) => setNavOpen({ ...navOpen, [title]: !isGroupOpen(title) });
+  useEffect(() => {
+    if (activeGroup && navOpen[activeGroup] === false) setNavOpen({ ...navOpen, [activeGroup]: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGroup]);
   useEffect(() => applyTheme(theme), [theme]);
 
   const screens = [HOME_SCREEN, ...areas.flatMap((a) => a.screens)];
@@ -202,18 +208,25 @@ function Shell() {
             <span>Início</span>
           </NavLink>
           {areas.map((group) => {
-            const visible = group.screens;
+            const open = isGroupOpen(group.title);
+            const here = group.title === activeGroup;
+            const bodyId = `nav-${group.id}`;
             return (
-              <div key={group.title} className={`nav-group ${isGroupOpen(group.title) ? '' : 'is-collapsed'}`}>
-                <button type="button" className="nav-group-title" onClick={() => toggleGroup(group.title)} aria-expanded={isGroupOpen(group.title)}>
-                  {group.title}<Icon name="chevronDown" size={14} />
+              <div key={group.title} className={`nav-group${open ? '' : ' is-collapsed'}${here ? ' is-current' : ''}`}>
+                <button type="button" className="nav-group-title" onClick={() => toggleGroup(group.title)} aria-expanded={open} aria-controls={bodyId}>
+                  <span className="nav-group-icon"><Icon name={group.icon} size={16} /></span>
+                  <span className="nav-group-name">{group.title}</span>
+                  {!open && here && <span className="nav-group-here" title="Você está nesta área" />}
+                  <Icon name="chevronDown" size={14} className="nav-chevron" />
                 </button>
-                {visible.map((item) => (
-                  <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-                    <Icon name={item.icon} />
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
+                <div className="nav-group-body" id={bodyId}>
+                  {group.screens.map((item) => (
+                    <NavLink key={item.to} to={item.to} end={item.end} className={() => `nav-link${current?.screen.to === item.to ? ' active' : ''}`} aria-current={current?.screen.to === item.to ? 'page' : undefined}>
+                      <Icon name={item.icon} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  ))}
+                </div>
               </div>
             );
           })}
@@ -239,6 +252,17 @@ function Shell() {
         <header className="topbar">
           <button type="button" className="btn-icon menu-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="Abrir menu"><Icon name="menu" size={20} /></button>
           <div className="topbar-brand"><Brand /></div>
+          <nav className="crumbs" aria-label="Você está em">
+            {current ? (
+              <>
+                <span className="crumb-area"><Icon name={current.area.icon} size={15} />{current.area.title}</span>
+                <Icon name="chevronRight" size={14} />
+                <span className="crumb-screen">{current.screen.label}</span>
+              </>
+            ) : (
+              <span className="crumb-area"><Icon name="home" size={15} />Início</span>
+            )}
+          </nav>
           {can('orders.read') && <GlobalSearch />}
           {newOrder && <Link to="/ordens/nova" className="btn btn-primary topbar-cta"><Icon name="plus" size={16} /> <span>Nova OP</span></Link>}
         </header>

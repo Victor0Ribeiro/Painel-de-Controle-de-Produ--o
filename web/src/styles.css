@@ -33,7 +33,7 @@
   --shadow-lg: 0 12px 40px rgba(17, 24, 39, .18);
   --font: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
-  --sidebar-w: 248px;
+  --sidebar-w: 272px;
   color-scheme: light;
 }
 
@@ -1165,3 +1165,47 @@ a.acc-metric:hover { border-color: var(--border-strong); transform: translateY(-
   .acc-summary:not(:has(.acc-chip)) { display: none; }
   .page-header .acc-tools { order: 3; }
 }
+
+/* =========================================================
+   Sidebar menu: folding areas on every screen, clear "where am I"
+   ========================================================= */
+.sidebar-nav { gap: 2px; }
+.nav-home { margin-bottom: 10px; }
+.nav-group-title {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 9px;
+  font-size: .9rem; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-2); cursor: pointer;
+}
+.nav-group-title:hover { background: var(--surface-2); color: var(--text); }
+.nav-group-title .icon { display: inline-block; }
+.nav-group-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: var(--surface-2); color: var(--muted); }
+.nav-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-group-title .nav-chevron { color: var(--muted); transition: transform .15s ease; }
+.nav-group.is-collapsed .nav-group-title .nav-chevron { transform: rotate(-90deg); }
+.nav-group.is-collapsed .nav-group-title .nav-group-icon .icon { transform: none; }
+.nav-group-here { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+.nav-group.is-current .nav-group-title { color: var(--text); }
+.nav-group.is-current .nav-group-icon { background: var(--accent-soft); color: var(--accent); }
+.nav-group.is-collapsed .nav-group-body { display: none; }
+.nav-group-body { margin: 2px 0 8px 23px; padding-left: 8px; border-left: 2px solid var(--border); }
+.nav-group.is-current .nav-group-body { border-left-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.nav-group-body .nav-link { position: relative; padding: 7px 10px; font-size: .88rem; }
+.nav-group-body .nav-link .icon { width: 16px; height: 16px; }
+.nav-group-body .nav-link.active::before {
+  content: ''; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--accent);
+}
+
+/* Where am I: area › screen, at the top of the page (desktop) */
+.crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; flex: none; max-width: 40%; color: var(--muted); font-size: .9rem; white-space: nowrap; }
+.crumbs > .icon { flex: none; }
+.crumb-area { display: inline-flex; align-items: center; gap: 6px; }
+.crumb-screen { color: var(--text); font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
+.topbar .global-search { margin-left: auto; }
+@media (max-width: 960px) {
+  .crumbs { display: none; }
+  .nav-group-title { min-height: 44px; }
+  .nav-group-body .nav-link { padding: 10px 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .nav-group-title .nav-chevron { transition: none; } }
+/* The menu scrolls as a whole; nothing in it gets squeezed when many areas are open. */
+.sidebar > * { flex-shrink: 0; }
+.nav-group-name { white-space: normal; line-height: 1.2; overflow: visible; }
