@@ -9,6 +9,7 @@ import { api } from '../api.ts';
 import { RADAR_MAX_SERIES, RadarChart, SeriesSwatch, type RadarSeries } from '../components/RadarChart.tsx';
 import { Icon } from '../components/icons.tsx';
 import { fmtDateTime } from '../format.ts';
+import { usePrint } from '../usePrint.ts';
 
 /*
  * "Comparar": radar (teia) chart of several people or several sectors, skill by skill.
@@ -70,7 +71,7 @@ export function EvaluationCompare({ skills, sectors, people, onClose }: {
   };
   const switchMode = (next: Mode) => { setMode(next); setHover(null); setPinned(null); setQuery(''); };
 
-  usePrint(printing, () => setPrinting(false));
+  usePrint(printing, `Comparativo de avaliações ${new Date().toISOString().slice(0, 10)}`, () => setPrinting(false));
 
   const options = mode === 'people'
     ? people.filter((p) => matches(`${p.name} ${p.registration} ${sectorName(p.sector_id)}`, query)).map((p) => ({ id: p.id, label: p.name, detail: `${p.registration} · ${sectorName(p.sector_id)}` }))
@@ -260,24 +261,4 @@ function usePeopleNotes(ids: number[]): NotesState {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return notes;
-}
-
-/** Puts the report alone on the page, opens the print dialog (where "Salvar como PDF" lives) and cleans up. */
-function usePrint(active: boolean, onDone: () => void) {
-  useEffect(() => {
-    if (!active) return undefined;
-    const previousTitle = document.title;
-    const stamp = new Date().toISOString().slice(0, 10);
-    document.title = `Comparativo de avaliações ${stamp}`;
-    document.body.classList.add('printing-report');
-    window.addEventListener('afterprint', onDone);
-    const frame = requestAnimationFrame(() => window.print());
-    return () => {
-      cancelAnimationFrame(frame);
-      window.removeEventListener('afterprint', onDone);
-      document.body.classList.remove('printing-report');
-      document.title = previousTitle;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
 }

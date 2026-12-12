@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { badRequest } from './domain/common.ts';
 import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
 import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
+import {
+  CAUSES, MAINTENANCE_STATUSES, MAINTENANCE_TYPES, PHOTO_STAGES, PRIORITIES, RESOURCE_KINDS, URGENCIES,
+} from './domain/maintenance-types.ts';
+import { MAX_PHOTO_BYTES } from './domain/maintenance.ts';
 import { PURCHASE_STATUSES } from './domain/purchasing.ts';
 import { REPLACEMENT_STATUSES } from './domain/quality.ts';
 import { SALES_STATUSES } from './domain/sales.ts';
@@ -301,6 +305,75 @@ export const previewQuerySchema = z.object({
 });
 
 /** Parses input or throws a 400 with the first validation message. */
+/* ---------- manutenção ---------- */
+
+const money = z.number().finite().min(0, 'Valor não pode ser negativo').max(100_000_000);
+const stamp = text(25).min(1, 'Informe data e hora');
+
+export const machineSchema = z.object({
+  code: text(40).min(1, 'Código (patrimônio) obrigatório'),
+  name: text(120).min(1, 'Nome da máquina obrigatório'),
+  manufacturer: text(80).nullable().optional(),
+  model: text(80).nullable().optional(),
+  serialNumber: text(80).nullable().optional(),
+  sectorId: optionalId,
+  workstationId: optionalId,
+  downtimeCostPerHour: money.nullable().optional(),
+  notes: text(500).nullable().optional(),
+  active: z.boolean(),
+});
+
+const maintenanceFields = {
+  machineId: optionalId,
+  sectorId: optionalId,
+  urgency: z.enum(URGENCIES),
+  type: z.enum(MAINTENANCE_TYPES),
+  priority: z.number().int().refine((p) => (PRIORITIES as readonly number[]).includes(p), 'Prioridade inválida').nullable().optional(),
+  reportedCause: z.enum(CAUSES),
+  description: text(4000).min(1, 'Descreva o problema'),
+};
+export const maintenanceOpenSchema = z.object(maintenanceFields);
+export const maintenanceEditSchema = z.object({ ...maintenanceFields, machineStopped: z.boolean().optional() });
+
+export const maintenanceQuery = z.object({
+  status: z.union([z.enum(['abertos', 'encerrados', 'todos']), z.enum(MAINTENANCE_STATUSES)]).optional(),
+  machineId: id.optional(),
+  mine: z.enum(['1', 'true']).optional(),
+  q: text(100).optional(),
+});
+
+export const maintenanceStatusSchema = z.object({
+  status: z.enum(MAINTENANCE_STATUSES),
+  note: text(1000).nullable().optional(),
+});
+
+export const commentSchema = z.object({ message: text(2000).min(1, 'Escreva o comentário') });
+
+export const photoUploadSchema = z.object({
+  contentType: text(100).min(1),
+  size: z.number().int().positive().max(MAX_PHOTO_BYTES, 'A foto precisa ter até 10 MB'),
+  stage: z.enum(PHOTO_STAGES),
+});
+export const photoSchema = z.object({ path: text(200).min(1), fileName: text(200).min(1), stage: z.enum(PHOTO_STAGES) });
+
+export const maintenanceCloseSchema = z.object({
+  solution: text(4000).min(1, 'Descreva o que foi feito'),
+  confirmedCause: z.enum(CAUSES),
+  workStart: stamp,
+  workEnd: stamp,
+  releasedAt: stamp.nullable().optional(),
+  downtimeCostPerHour: money.nullable().optional(),
+  workers: z.array(z.object({ operatorId: id, hours: z.number().positive('Horas precisam ser maiores que zero').max(1000) })).min(1, 'Informe quem trabalhou').max(30),
+  resources: z.array(z.object({
+    kind: z.enum(RESOURCE_KINDS),
+    itemId: optionalId,
+    description: text(200).nullable().optional(),
+    quantity: z.number().positive('Quantidade precisa ser maior que zero').max(1_000_000),
+    unitCost: money.nullable().optional(),
+    supplier: text(120).nullable().optional(),
+  })).max(100),
+});
+
 export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (result.success) return result.data;

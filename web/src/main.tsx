@@ -39,6 +39,11 @@ const Production = lazy(() => import('./pages/Production.tsx'));
 const Registry = lazy(() => import('./pages/Registry.tsx'));
 const Sequences = lazy(() => import('./pages/Sequences.tsx'));
 const Stock = lazy(() => import('./pages/Stock.tsx'));
+const Machines = lazy(() => import('./pages/Machines.tsx'));
+const Maintenance = lazy(() => import('./pages/Maintenance.tsx'));
+const MaintenanceDetail = lazy(() => import('./pages/MaintenanceDetail.tsx'));
+const MaintenanceNew = lazy(() => import('./pages/MaintenanceNew.tsx'));
+const MaintenanceReport = lazy(() => import('./pages/MaintenanceReport.tsx'));
 
 const Loading = () => <p className="empty">Carregando…</p>;
 
@@ -90,13 +95,21 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
     ],
   },
   {
+    title: 'Manutenção',
+    screens: [
+      { to: '/manutencao', label: 'Chamados de manutenção', short: 'Chamados', icon: 'wrench', end: true, access: 'maintenance.open', element: <Maintenance /> },
+      { to: '/manutencao/maquinas', label: 'Máquinas', icon: 'factory', access: 'maintenance.open', element: <Machines /> },
+      { to: '/manutencao/indicadores', label: 'Indicadores da manutenção', icon: 'target', access: 'maintenance.reports', element: <MaintenanceReport /> },
+    ],
+  },
+  {
     title: 'Pessoas e cadastros',
     screens: [
       { to: '/indicadores', label: 'Indicadores de qualidade', icon: 'target', access: 'quality.read', element: <Quality /> },
       { to: '/historico', label: 'Histórico', icon: 'history', access: 'reports.read', element: <History /> },
       { to: '/colaboradores', label: 'Colaboradores', icon: 'users', access: 'people.manage', element: <People /> },
       { to: '/avaliacoes', label: 'Avaliações', icon: 'target', access: () => true, element: <Evaluations /> },
-      { to: '/cadastros', label: 'Postos e máquinas', icon: 'wrench', access: 'resources.write', element: <Registry /> },
+      { to: '/cadastros', label: 'Postos de trabalho', icon: 'routing', access: 'resources.write', element: <Registry /> },
     ],
   },
 ];
@@ -226,6 +239,8 @@ function Shell() {
             {can('sales.write') && <Route path="/pedidos/novo" element={<SalesOrderEdit />} />}
             {can('sales.read') && <Route path="/pedidos/:id" element={<SalesOrderEdit />} />}
             {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}
+            {can('maintenance.open') && <Route path="/manutencao/novo" element={<MaintenanceNew />} />}
+            {can('maintenance.open') && <Route path="/manutencao/:id" element={<MaintenanceDetail />} />}
             <Route path="*" element={<p className="empty">Página não encontrada ou sem acesso para o seu perfil.</p>} />
           </Routes>
           </Suspense>

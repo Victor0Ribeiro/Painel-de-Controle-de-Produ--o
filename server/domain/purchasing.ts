@@ -6,7 +6,7 @@ import { listStock } from './stock.ts';
 
 /* ---------- document numbers (OC-000001, EXP-000001) ---------- */
 
-export async function nextDocNumber(db: Db, kind: 'OC' | 'EXP'): Promise<string> {
+export async function nextDocNumber(db: Db, kind: 'OC' | 'EXP' | 'OM'): Promise<string> {
   const row = await one<{ last_number: number }>(db, 'UPDATE mrp.doc_counters SET last_number = last_number + 1 WHERE kind = ? RETURNING last_number', kind);
   if (!row) throw new Error(`Contador ${kind} ausente (migração 0008).`);
   return `${kind}-${String(row.last_number).padStart(6, '0')}`;

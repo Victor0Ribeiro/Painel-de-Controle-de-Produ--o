@@ -16,8 +16,8 @@ const UPLOAD_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_TTL_SECONDS = 10 * 60;
 const MAX_LOCAL_UPLOAD = '25mb';
 
-/** Only paths created by the server are accepted: items/<itemId>/<uuid>.<ext>. */
-export const STORAGE_PATH = /^items\/\d+\/[0-9a-f-]{36}\.(pdf|png|jpg|webp)$/;
+/** Only paths created by the server are accepted: items/<itemId>/<uuid>.<ext> or maintenance/<id>/<uuid>.<ext>. */
+export const STORAGE_PATH = /^(items|maintenance)\/\d+\/[0-9a-f-]{36}\.(pdf|png|jpg|webp)$/;
 
 export interface UploadTarget {
   url: string;

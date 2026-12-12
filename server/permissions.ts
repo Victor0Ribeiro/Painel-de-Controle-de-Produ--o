@@ -2,12 +2,12 @@
  * Who can do what. One place for every access rule; routes declare a capability and the
  * server checks it (hiding menus in the browser is only convenience, never the protection).
  */
-export const ROLES = ['PPCP', 'RH', 'TI', 'COMERCIAL', 'COMPRAS', 'ENGENHARIA', 'LOGISTICA', 'PRODUCAO'] as const;
+export const ROLES = ['PPCP', 'RH', 'TI', 'COMERCIAL', 'COMPRAS', 'ENGENHARIA', 'LOGISTICA', 'PRODUCAO', 'MANUTENCAO'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABEL: Record<Role, string> = {
   PPCP: 'PPCP', RH: 'RH', TI: 'TI', COMERCIAL: 'Comercial', COMPRAS: 'Compras',
-  ENGENHARIA: 'Engenharia', LOGISTICA: 'Logística', PRODUCAO: 'Produção',
+  ENGENHARIA: 'Engenharia', LOGISTICA: 'Logística', PRODUCAO: 'Produção', MANUTENCAO: 'Manutenção',
 };
 
 const ALL: readonly Role[] = ROLES;
@@ -55,6 +55,14 @@ export const CAPABILITIES = {
   'stock.read': ALL,
   'reports.read': ['PPCP', 'COMERCIAL', 'RH', 'TI'],
   'resources.write': ['PPCP', 'TI'],
+  /** Abrir chamado de manutenção, acompanhar e comentar os próprios. */
+  'maintenance.open': ALL,
+  /** Responder chamados: mudar status, editar, documentar e encerrar. Só a manutenção. */
+  'maintenance.work': ['MANUTENCAO'],
+  /** Cadastro de máquinas e equipamentos (endereço: setor/bancada). */
+  'maintenance.machines': ['MANUTENCAO', 'PPCP', 'TI'],
+  /** Indicadores da manutenção. */
+  'maintenance.reports': ['MANUTENCAO', 'PPCP', 'TI'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Capability = keyof typeof CAPABILITIES;

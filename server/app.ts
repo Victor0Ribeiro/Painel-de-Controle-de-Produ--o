@@ -16,6 +16,7 @@ import * as resources from './domain/resources.ts';
 import * as stock from './domain/stock.ts';
 import { peopleRoutes } from './people-routes.ts';
 import { qualityRoutes } from './quality-routes.ts';
+import { maintenanceRoutes } from './maintenance-routes.ts';
 import { supplyRoutes } from './supply-routes.ts';
 import { salesRoutes } from './sales-routes.ts';
 import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
@@ -254,6 +255,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api', salesRoutes(db));
   app.use('/api', qualityRoutes(db));
   app.use('/api', supplyRoutes(db));
+  app.use('/api', maintenanceRoutes(db, storage));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });
 

@@ -4,6 +4,7 @@ import { pickAll, startOperation } from './domain/execution.ts';
 import { createItem, setItemProcess, type ItemInput } from './domain/items.ts';
 import { createOrder } from './domain/orders.ts';
 import { createPaint } from './domain/paints.ts';
+import { createMachine } from './domain/machines.ts';
 import { createPerson } from './domain/people.ts';
 import { createWorkstation, getProcessByCode, type WorkstationKind } from './domain/resources.ts';
 import type { Role } from './permissions.ts';
@@ -63,6 +64,15 @@ const STAFF: Array<[string, string, string, Role[]]> = [
   ['9001', 'Paula', 'PPCP', ['PPCP']],
   ['9002', 'Rita', 'Administrativo', ['RH']],
   ['9003', 'Caio', 'Comercial', ['COMERCIAL']],
+  ['9004', 'Marcos', 'Manutenção', ['MANUTENCAO']],
+];
+
+/** Example machines of the maintenance registry: code, name, manufacturer, workstation, loss per hour stopped (R$). */
+const MACHINES: Array<[string, string, string, string, number]> = [
+  ['MAQ-001', 'Laser de corte', 'Trumpf', 'Laser 01', 450],
+  ['MAQ-002', 'Puncionadeira Triumph', 'Triumph', 'Triumph 2', 300],
+  ['MAQ-003', 'Dobradeira hidráulica', 'Newton', 'Dobradeira 01', 250],
+  ['MAQ-004', 'Torno CNC', 'Romi', 'Torno CNC 01', 200],
 ];
 
 /**
@@ -93,6 +103,10 @@ async function seedMasterData(db: Db): Promise<{ ws: Map<string, number>; op: Ma
   }
   for (const [registration, name, sector, roles] of STAFF) {
     await createPerson(db, { registration, name, shift: null, processId: null, email: null, active: true, sectorId: await sectorId(sector), roles }, secret);
+  }
+  const production = await sectorId('Produção');
+  for (const [code, name, manufacturer, station, cost] of MACHINES) {
+    await createMachine(db, { code, name, manufacturer, sectorId: production, workstationId: ws.get(station) ?? null, downtimeCostPerHour: cost, active: true });
   }
   const p27 = await createPaint(db, { code: 'P27', description: 'Tinta pó cinza de alta dureza', active: true });
   for (const input of ITEMS) {

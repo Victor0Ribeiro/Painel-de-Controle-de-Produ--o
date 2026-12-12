@@ -865,3 +865,81 @@ tr.selected td { background: var(--accent-soft); }
   .print-portal table { width: 100%; break-inside: avoid; }
   .print-portal .note-list li { break-inside: avoid; }
 }
+
+/* =========================================================
+   Manutenção (chamados, máquinas, indicadores)
+   Urgency and status always show text (and an icon for urgency), never colour alone.
+   ========================================================= */
+.urg-seguranca { background: var(--danger); color: #fff; }
+.urg-parou { background: var(--danger-soft); color: var(--danger); }
+.urg-reduzida { background: var(--warn-soft); color: var(--warn); }
+.urg-segue { background: var(--ok-soft); color: var(--ok); }
+.mstatus-aberto { background: var(--surface-3); color: var(--text-2); }
+.mstatus-em_analise { background: var(--purple-soft); color: var(--purple); }
+.mstatus-em_execucao { background: var(--info-soft); color: var(--info); }
+.mstatus-aguardando_peca { background: var(--warn-soft); color: var(--warn); }
+.mstatus-encerrado { background: var(--ok-soft); color: var(--ok); }
+.mstatus-cancelado { background: var(--surface-3); color: var(--muted); text-decoration: line-through; }
+.prio-1 { background: var(--danger-soft); color: var(--danger); }
+.prio-2 { background: var(--warn-soft); color: var(--warn); }
+.prio-3, .prio-4 { background: var(--surface-3); color: var(--text-2); }
+
+.mticket-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.mticket { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
+.mticket-seguranca, .mticket-parou_producao { border-left-color: var(--danger); }
+.mticket-producao_reduzida { border-left-color: var(--warn); }
+.mticket-segue_produzindo { border-left-color: var(--ok); }
+.mticket a { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; color: inherit; text-decoration: none !important; }
+.mticket a:hover { background: var(--surface-2); }
+.mticket-top, .mticket-machine { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mticket-desc { margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.urgency-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.urgency-option { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; cursor: pointer; background: var(--surface); }
+.urgency-option input { position: absolute; opacity: 0; pointer-events: none; }
+.urgency-option.is-on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); background: var(--accent-soft); }
+.urgency-option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.machine-options { list-style: none; margin: 6px 0 0; padding: 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.machine-options li + li { border-top: 1px solid var(--border); }
+.machine-options button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; flex-wrap: wrap; }
+.machine-options button:hover { background: var(--surface-2); }
+.machine-chosen { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--accent-soft); flex-wrap: wrap; }
+
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 18px; margin: 0; }
+.detail-grid dt { font-size: .74rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.detail-grid dd { margin: 2px 0 0; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.photo-thumb { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none !important; }
+.photo-thumb img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-3); }
+.mtimeline { list-style: none; margin: 0; padding: 0 0 0 14px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 12px; }
+.mtimeline li { position: relative; }
+.mtimeline li::before { content: ""; position: absolute; left: -20px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--border-strong); border: 2px solid var(--surface); }
+.mtimeline .mt-comentario::before { background: var(--info); }
+.mtimeline .mt-encerramento::before { background: var(--ok); }
+.mtimeline .mt-abertura::before { background: var(--accent); }
+.mtimeline .mt-comentario > div:last-child { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-top: 4px; }
+
+.close-card { border-color: var(--accent-line, var(--accent)); }
+.worker-hours { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 420px; }
+.resource-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; }
+.resource-row .search-box { min-width: 220px; }
+.close-summary { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); margin-top: 12px; }
+.history-row { display: block; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; color: inherit; text-decoration: none !important; }
+.history-row:hover { background: var(--surface-2); }
+
+.report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 18px; }
+.hbars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hbars li { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: 10px; align-items: center; }
+.hbar-label { font-size: .86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-track { height: 10px; border-radius: 0 4px 4px 0; background: var(--surface-3); overflow: hidden; }
+.hbar-fill { display: block; height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+.hbar-value { font-size: .86rem; font-weight: 650; font-variant-numeric: tabular-nums; min-width: 2.5em; text-align: right; }
+
+/* Machine QR label (printed alone through .print-portal) */
+.machine-label { display: flex; gap: 6mm; align-items: center; width: 100mm; padding: 5mm; border: 1px dashed #999; color: #000; background: #fff; font-family: var(--font); }
+.machine-label-code { font-size: 22px; font-weight: 800; }
+.machine-label-name { font-size: 15px; font-weight: 650; }
+.machine-label-hint { font-size: 11px; margin-top: 3mm; }
+@media print { .machine-label { border: none; } }
+.resource-row > select.input { width: auto; flex: 0 0 210px; }
+@media (max-width: 760px) { .resource-row > select.input { flex: 1 1 100%; } }

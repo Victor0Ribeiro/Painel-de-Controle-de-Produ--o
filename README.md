@@ -115,11 +115,20 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 - **Linha de produção**, **Sequência por pessoa** e **Meu posto**: o quadro por setor, a fila de cada um e a tela
   grandona do operador.
 
+**Manutenção**
+- **Chamados de manutenção.** Qualquer um abre (inclusive pelo QR colado na máquina): urgência, tipo, causa,
+  máquina e foto. Só o pessoal da manutenção atende e encerra, e o encerramento exige o que foi feito, quem fez,
+  quanto tempo, peças (as do estoque baixam sozinhas), custo de fora e foto. Máquina parada vira prejuízo pelo
+  custo/hora dela.
+- **Máquinas.** Cadastro endereçado por setor e posto, com o histórico de chamados e a etiqueta com QR.
+- **Indicadores da manutenção.** Tempo médio de atendimento e de conclusão, máquinas que mais quebram, MTBF,
+  horas paradas, prejuízo, custo de fora, causas e o trabalho de cada técnico.
+
 **Gestão**
 - **Indicadores de qualidade.** FPY, % de retrabalho e % de refugo no período, com a pizza das peças e as tabelas
   por processo, por pessoa e por item. Tudo sai dos apontamentos.
 - **Histórico**, **Colaboradores** (pessoas, setores, líderes, perfis, importação da planilha),
-  **Avaliações** (notas de 0 a 10 por habilidade) e **Postos e máquinas**.
+  **Avaliações** (notas de 0 a 10 por habilidade) e **Postos de trabalho**.
 
 ## Regras que o sistema segura sozinho
 
