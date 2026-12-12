@@ -8,14 +8,14 @@ import { useAuth } from '../auth.tsx';
 import type { BehaviorNote } from '../../../server/domain/people.ts';
 import { attempt, Empty, ErrorBox, PageHeader, useLoad } from '../components/ui.tsx';
 import { fmtDateTime } from '../format.ts';
+import { Icon } from '../components/icons.tsx';
+import { EvaluationCompare, fmtScore } from './EvaluationCompare.tsx';
 
 interface EvaluationData {
   skills: EvalSkill[];
   sectors: EvalSector[];
   people: EvalPerson[];
 }
-
-const fmtScore = (value: number | null | undefined): string => (value === null || value === undefined ? '—' : value.toFixed(1).replace('.', ','));
 
 /**
  * Skill evaluations (0–10) and behaviour notes. PPCP/RH/TI see and edit everyone; a sector leader
@@ -40,6 +40,7 @@ function TeamEvaluations({ toggle }: { toggle: ReactNode }) {
   const data = useLoad(() => api.get<EvaluationData>('/evaluations'), 'evaluations');
   const [sectorId, setSectorId] = useState<number | 'all'>('all');
   const [selected, setSelected] = useState<number | null>(null);
+  const [comparing, setComparing] = useState(false);
 
   const skills = data.data?.skills ?? [];
   const sectors = data.data?.sectors ?? [];
@@ -58,7 +59,8 @@ function TeamEvaluations({ toggle }: { toggle: ReactNode }) {
 
   return (
     <>
-      <PageHeader title="Avaliações" subtitle="Notas de 0 a 10 por habilidade e observações de comportamento. Compare a pessoa com o time do líder e com o setor." />
+      <PageHeader title="Avaliações" subtitle="Notas de 0 a 10 por habilidade e observações de comportamento. Compare a pessoa com o time do líder e com o setor."
+        actions={<button type="button" className={`btn ${comparing ? 'btn-primary' : ''}`} aria-pressed={comparing} onClick={() => setComparing((c) => !c)}><Icon name="target" size={16} /> Comparar</button>} />
       {toggle}
       <ErrorBox error={data.error} />
       {sectors.length > 1 && (
@@ -69,6 +71,8 @@ function TeamEvaluations({ toggle }: { toggle: ReactNode }) {
           ))}
         </div>
       )}
+
+      {comparing && data.data && <EvaluationCompare skills={skills} sectors={sectors} people={data.data.people} onClose={() => setComparing(false)} />}
 
       <SectorSummary sectors={sectors.filter((s) => sectorId === 'all' || s.id === sectorId)} people={data.data?.people ?? []} skillIds={skillIds} />
 
