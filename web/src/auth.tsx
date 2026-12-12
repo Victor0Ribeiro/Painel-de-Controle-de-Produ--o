@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Capability } from '../../server/permissions.ts';
-import { api, UNAUTHORIZED_EVENT } from './api.ts';
+import { api, MUST_CHANGE_EVENT, UNAUTHORIZED_EVENT } from './api.ts';
 import { Field, Modal } from './components/ui.tsx';
 import Login from './pages/Login.tsx';
 
@@ -36,7 +36,6 @@ export function useAuth(): AuthValue {
 /** Shows the login screen until there is a valid session; then renders the app. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  // "Deixar para depois" only hides the prompt until the next login.
   const [askChange, setAskChange] = useState(false);
 
   const login = useCallback((user: Me) => {
@@ -47,8 +46,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     api.get<Me>('/auth/me').then(login).catch(() => setMe(null));
     const onUnauthorized = () => setMe(null);
+    const onMustChange = () => { api.get<Me>('/auth/me').then(login).catch(() => setMe(null)); };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    window.addEventListener(MUST_CHANGE_EVENT, onMustChange);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+      window.removeEventListener(MUST_CHANGE_EVENT, onMustChange);
+    };
   }, [login]);
 
   const logout = useCallback(async () => {
@@ -59,6 +63,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if (me === undefined) return <div className="splash"><span className="brand-mark" /></div>;
   if (me === null) return <Login onLogin={login} />;
   const can = (capability: Capability) => me.capabilities.includes(capability);
+  // The server refuses everything else until a provisional PIN/password is replaced.
+  if (me.mustChange) {
+    return (
+      <div className="splash">
+        <ChangeSecretDialog me={me} onClose={logout} onChanged={setMe} />
+      </div>
+    );
+  }
   return (
     <AuthContext.Provider value={{ me, can, logout, changeSecret: () => setAskChange(true) }}>
       {children}
@@ -118,7 +130,7 @@ function ChangeSecretDialog({ me, onClose, onChanged }: { me: Me; onClose: () =>
         </Field>
         {error && <div className="error-box" role="alert">{error}</div>}
         <div className="modal-foot">
-          <button type="button" className="btn" onClick={onClose}>{me.mustChange ? 'Deixar para depois' : 'Cancelar'}</button>
+          <button type="button" className="btn" onClick={onClose}>{me.mustChange ? 'Sair' : 'Cancelar'}</button>
           <button type="submit" className="btn btn-primary" disabled={busy || !current || !next || !repeat}>{busy ? 'Salvando…' : 'Salvar'}</button>
         </div>
       </form>

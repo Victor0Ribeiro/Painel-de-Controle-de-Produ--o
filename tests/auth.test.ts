@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.ts';
-import { createToken, LoginLimiter, verifyToken } from '../server/auth.ts';
+import { createToken, lockMinutes, LoginLimiter, verifyToken } from '../server/auth.ts';
 import { all } from '../server/domain/common.ts';
 import { can, capabilitiesOf } from '../server/permissions.ts';
 import { hashSecret, verifySecret } from '../server/secrets.ts';
@@ -51,11 +51,11 @@ describe('login', () => {
     expect((await request(app).get('/api/orders')).status).toBe(401);
   });
 
-  it('entra com crachá + PIN provisório, pede a troca e registra quem fez cada ação', async () => {
+  it('entra com crachá + PIN e registra quem fez cada ação', async () => {
     const { db, app } = await appFor();
     const api = await badgeAgent(app);
     const me = (await api.get('/api/auth/me')).body;
-    expect(me).toMatchObject({ name: 'Paula', registration: '9001', roles: ['PPCP'], method: 'badge', mustChange: true });
+    expect(me).toMatchObject({ name: 'Paula', registration: '9001', roles: ['PPCP'], method: 'badge', mustChange: false });
     expect(me.capabilities).toContain('orders.write');
 
     const joao = await operatorId(db, 'João');
@@ -76,6 +76,26 @@ describe('login', () => {
     expect(changed.body.mustChange).toBe(false);
     expect((await request(app).post('/api/auth/badge').send({ registration: '9001', pin: SEED_PIN })).status).toBe(401);
     expect((await request(app).post('/api/auth/badge').send({ registration: '9001', pin: '4321' })).status).toBe(200);
+  });
+
+  it('bloqueia a conta depois de 5 PINs errados seguidos, mesmo com o PIN certo, e o RH destrava', async () => {
+    const { db, app } = await appFor();
+    const owner = await masterAgent(db, app);
+    for (let i = 0; i < 5; i += 1) {
+      expect((await request(app).post('/api/auth/badge').send({ registration: '1002', pin: '9999' })).status).toBe(401);
+    }
+    const locked = await request(app).post('/api/auth/badge').send({ registration: '1002', pin: SEED_PIN });
+    expect(locked.status).toBe(429);
+    expect(locked.body.error).toMatch(/bloqueado/);
+    const id = (await all<{ id: number }>(db, "SELECT id FROM mrp.operators WHERE registration = '1002'"))[0]!.id;
+    expect((await owner.post(`/api/people/${id}/secret`).send({ pin: '2468' })).status).toBe(200);
+    const unlocked = await request(app).post('/api/auth/badge').send({ registration: '1002', pin: '2468' });
+    expect(unlocked.body.error ?? '').toBe('');
+    expect(unlocked.status).toBe(200);
+  });
+
+  it('calcula o tempo de bloqueio dobrando a cada 5 erros, até 24 h', () => {
+    expect([4, 5, 9, 10, 15, 50, 100].map(lockMinutes)).toEqual([0, 15, 0, 30, 60, 1440, 1440]);
   });
 
   it('recusa crachá inexistente, PIN errado e pessoa desativada, inclusive sessão já aberta', async () => {

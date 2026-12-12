@@ -63,6 +63,7 @@ export function CloseForm({ order, onClosed, onCancel, onPhotos }: {
     workerIds.length === 0 && 'quem trabalhou',
     workerIds.some((id) => !(hoursOf(id) > 0)) && 'as horas de cada pessoa',
     closingPhotos.length === 0 && 'uma foto do serviço',
+    order.checklist.some((c) => !c.result) && 'o checklist completo',
     rows.some((r) => (r.kind === 'PECA_ESTOQUE' ? !r.item : !r.description.trim() || r.unitCost === '')) && 'os dados das peças/serviços',
   ].filter(Boolean) as string[];
 

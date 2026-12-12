@@ -3,7 +3,8 @@ import type { OrderDetail, OrderOperation } from '../../../server/domain/orders.
 import { api } from '../api.ts';
 import { fmtQty } from '../format.ts';
 import { Icon, processIcon } from './icons.tsx';
-import { attempt, Field, Modal } from './ui.tsx';
+import { attempt, Field, Modal, toast } from './ui.tsx';
+import { isOffline, queueReport } from '../pwa.ts';
 
 export interface ReportTarget {
   operationId: number;
@@ -129,12 +130,27 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
 
   const submit = async () => {
     setBusy(true);
-    const result = await attempt(() => api.post<OrderDetail>(`/operations/${op.id}/report`, {
+    // The key lets the report be resent after a dropped connection without counting twice.
+    const clientKey = crypto.randomUUID();
+    const body = {
       operatorId: operatorId ?? null, good: toNumber(good), rework: toNumber(rework), scrap: toNumber(scrap),
       notes: notes.trim() || null, storageLocation: isStorage ? location.trim() : null,
-    }), `${op.process_name} apontada`);
-    setBusy(false);
-    if (result) onDone(result);
+    };
+    try {
+      const result = await api.post<OrderDetail>(`/operations/${op.id}/report`, { ...body, clientKey });
+      toast(`${op.process_name} apontada`);
+      onDone(result);
+    } catch (error) {
+      if (isOffline(error)) {
+        queueReport({ clientKey, operationId: op.id, label: `${order.number} · ${op.process_name} · ${fmtQty(total)} ${order.unit}`, body });
+        toast('Sem internet: o apontamento ficou guardado neste aparelho e vai sozinho quando a conexão voltar.', 'error');
+        onDone(order);
+      } else {
+        toast(error instanceof Error ? error.message : String(error), 'error');
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const qtyInput = (label: string, value: string, set: (v: string) => void, hint?: string) => (

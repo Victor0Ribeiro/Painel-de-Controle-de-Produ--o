@@ -11,6 +11,16 @@ const COOKIE = 'mrp_session';
 const SESSION_HOURS = 12;
 const LOGIN_MAX_ATTEMPTS = 8;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+/** Account lock: every LOCK_EVERY wrong attempts in a row lock it, doubling from LOCK_BASE_MINUTES up to a day. */
+const LOCK_EVERY = 5;
+const LOCK_BASE_MINUTES = 15;
+const LOCK_MAX_MINUTES = 24 * 60;
+
+/** Minutes the account stays locked after this many wrong attempts in a row (0 = not locked). */
+export function lockMinutes(failures: number): number {
+  if (failures <= 0 || failures % LOCK_EVERY !== 0) return 0;
+  return Math.min(LOCK_BASE_MINUTES * 2 ** (failures / LOCK_EVERY - 1), LOCK_MAX_MINUTES);
+}
 
 /** How the person logged in: office staff by e-mail + password, shop floor by badge + PIN. */
 export type LoginMethod = 'office' | 'badge';
@@ -97,9 +107,23 @@ interface CredentialRow {
   must_change_secret: number;
   pin_hash: string | null;
   password_hash: string | null;
+  locked_until: string | null;
 }
 
-const CREDENTIAL_SELECT = 'SELECT id, name, registration, active, is_master, must_change_secret, pin_hash, password_hash FROM mrp.operators';
+const CREDENTIAL_SELECT = 'SELECT id, name, registration, active, is_master, must_change_secret, pin_hash, password_hash, locked_until FROM mrp.operators';
+
+function assertNotLocked(row: CredentialRow): void {
+  if (row.locked_until && row.locked_until > nowStamp()) {
+    throw new AppError(429, `Acesso bloqueado por tentativas erradas. Tente de novo depois das ${row.locked_until.slice(11, 16)} ou peça ao RH/TI um PIN novo.`);
+  }
+}
+
+/** Counts a wrong PIN/password for the person (atomically) and locks the account every LOCK_EVERY in a row. */
+async function recordFailure(db: Db, id: number): Promise<void> {
+  const row = await one<{ failed_logins: number }>(db, 'UPDATE mrp.operators SET failed_logins = failed_logins + 1 WHERE id = ? RETURNING failed_logins', id);
+  const minutes = lockMinutes(row?.failed_logins ?? 0);
+  if (minutes > 0) await run(db, 'UPDATE mrp.operators SET locked_until = ? WHERE id = ?', nowStamp(new Date(Date.now() + minutes * 60_000)), id);
+}
 
 /** Roles and status are read from the database on every request, so removing access is immediate. */
 async function loadUser(db: Db, id: number, method: LoginMethod): Promise<SessionUser | null> {
@@ -146,7 +170,7 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
   const ip = (req: Request) => req.ip ?? 'unknown';
 
   const finishLogin = async (req: Request, res: Response, row: CredentialRow, method: LoginMethod) => {
-    await run(db, 'UPDATE mrp.operators SET last_login_at = ? WHERE id = ?', nowStamp(), row.id);
+    await run(db, 'UPDATE mrp.operators SET last_login_at = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', nowStamp(), row.id);
     const user = await loadUser(db, row.id, method);
     if (!user) throw new AppError(401, 'Acesso desativado.');
     setSessionCookie(req, res, createToken(row.id, method, secret));
@@ -158,7 +182,11 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
     const key = `office:${ip(req)}:${input.email.toLowerCase()}`;
     if (!limiter.allow(key)) throw new AppError(429, TOO_MANY);
     const row = await one<CredentialRow>(db, `${CREDENTIAL_SELECT} WHERE email = ? AND active = 1`, input.email.trim().toLowerCase());
-    if (!row || !(await verifySecret(input.password, row.password_hash))) throw new AppError(401, 'E-mail ou senha incorretos.');
+    if (row) assertNotLocked(row);
+    if (!row || !(await verifySecret(input.password, row.password_hash))) {
+      if (row) await recordFailure(db, row.id);
+      throw new AppError(401, 'E-mail ou senha incorretos.');
+    }
     limiter.reset(key);
     await finishLogin(req, res, row, 'office');
   });
@@ -169,7 +197,11 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
     if (!limiter.allow(key)) throw new AppError(429, TOO_MANY);
     const row = await one<CredentialRow>(db, `${CREDENTIAL_SELECT} WHERE lower(registration) = lower(?) AND active = 1`, input.registration.trim());
     if (row && !row.pin_hash) throw new AppError(401, 'Este crachá ainda não tem PIN. Procure o PPCP, RH ou TI.');
-    if (!row || !(await verifySecret(input.pin, row.pin_hash))) throw new AppError(401, 'Crachá ou PIN incorretos.');
+    if (row) assertNotLocked(row);
+    if (!row || !(await verifySecret(input.pin, row.pin_hash))) {
+      if (row) await recordFailure(db, row.id);
+      throw new AppError(401, 'Crachá ou PIN incorretos.');
+    }
     limiter.reset(key);
     await finishLogin(req, res, row, 'badge');
   });
@@ -199,7 +231,9 @@ export function authRoutes(db: Db, secret: string, limiter = new LoginLimiter())
     const row = await one<CredentialRow>(db, `${CREDENTIAL_SELECT} WHERE id = ? AND active = 1`, session.id);
     if (!row) throw new AppError(401, 'Acesso desativado.');
     const isPin = session.method === 'badge';
+    assertNotLocked(row);
     if (!(await verifySecret(input.current, isPin ? row.pin_hash : row.password_hash))) {
+      await recordFailure(db, row.id);
       throw new AppError(400, isPin ? 'PIN atual incorreto.' : 'Senha atual incorreta.');
     }
     if (isPin && !PIN_PATTERN.test(input.next)) throw new AppError(400, 'O novo PIN deve ter de 4 a 6 números.');
@@ -223,6 +257,11 @@ export function requireAuth(db: Db, secret: string) {
     if (!user) {
       if (session) setSessionCookie(req, res, null);
       res.status(401).json({ error: session ? 'Seu acesso foi desativado.' : 'Faça login para continuar.' });
+      return;
+    }
+    // A provisional PIN/password must be replaced before anything else (only /api/auth/* stays open).
+    if (user.mustChange) {
+      res.status(403).json({ error: `Crie ${user.method === 'badge' ? 'seu PIN' : 'sua senha'} antes de continuar.`, mustChange: true });
       return;
     }
     res.locals.user = user;

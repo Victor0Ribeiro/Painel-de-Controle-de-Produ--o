@@ -27,6 +27,8 @@ export interface QueueEntry {
   /** Closest earlier production step still open. */
   waiting_for: string | null;
   materials_pending: number;
+  /** Open maintenance ticket (OM number) of a machine stopped at this step's workstation. */
+  machine_down: string | null;
   ready: boolean;
 }
 
@@ -59,7 +61,10 @@ export const GATE_COLUMNS = `
        WHERE prev.id = (SELECT prev.id FROM mrp.order_operations prev JOIN mrp.processes pp ON pp.id = prev.process_id
        WHERE prev.order_id = op.order_id AND prev.seq < op.seq AND pp.code <> 'SEPARACAO' ORDER BY prev.seq DESC LIMIT 1) AND prev.qty_done <= 0) END AS waiting_for,
   CASE WHEN p.code = 'SEPARACAO' THEN 0 ELSE
-    (SELECT COUNT(*) FROM mrp.order_materials m WHERE m.operation_id = op.id AND m.qty_picked < m.qty_required) END AS materials_pending`;
+    (SELECT COUNT(*) FROM mrp.order_materials m WHERE m.operation_id = op.id AND m.qty_picked < m.qty_required) END AS materials_pending,
+  (SELECT mo.number FROM mrp.maintenance_orders mo JOIN mrp.machines mm ON mm.id = mo.machine_id
+     WHERE mm.workstation_id = op.workstation_id AND mo.machine_stopped = 1 AND mo.status NOT IN ('ENCERRADO','CANCELADO')
+     ORDER BY mo.opened_at LIMIT 1) AS machine_down`;
 
 const ACTIVE_ENTRY_SELECT = `
   SELECT a.queue_position, a.operator_id, opr.name AS operator_name,
@@ -80,7 +85,7 @@ const ACTIVE_ENTRY_SELECT = `
   WHERE op.status <> 'CONCLUIDA' AND o.status NOT IN ('CANCELADA', 'CONCLUIDA')`;
 
 type RawEntry = Omit<QueueEntry, 'ready'>;
-const withReady = (row: RawEntry): QueueEntry => ({ ...row, ready: row.blocking_count === 0 && row.materials_pending === 0 });
+const withReady = (row: RawEntry): QueueEntry => ({ ...row, ready: row.blocking_count === 0 && row.materials_pending === 0 && !row.machine_down });
 
 /** Active (not finished) operations assigned to an operator, in the operator's sequence. */
 export async function getQueue(db: Db, operatorId: number): Promise<QueueEntry[]> {

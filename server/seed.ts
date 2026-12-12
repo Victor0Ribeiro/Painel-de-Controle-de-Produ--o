@@ -1,5 +1,5 @@
 import { createDb, type Db } from './db.ts';
-import { one, todayStamp, tx } from './domain/common.ts';
+import { one, run, todayStamp, tx } from './domain/common.ts';
 import { pickAll, startOperation } from './domain/execution.ts';
 import { createItem, setItemProcess, type ItemInput } from './domain/items.ts';
 import { createOrder } from './domain/orders.ts';
@@ -104,6 +104,8 @@ async function seedMasterData(db: Db): Promise<{ ws: Map<string, number>; op: Ma
   for (const [registration, name, sector, roles] of STAFF) {
     await createPerson(db, { registration, name, shift: null, processId: null, email: null, active: true, sectorId: await sectorId(sector), roles }, secret);
   }
+  // Example people use the shared demo PIN as their own, so they are not forced to replace it.
+  await run(db, 'UPDATE mrp.operators SET must_change_secret = 0');
   const production = await sectorId('Produção');
   for (const [code, name, manufacturer, station, cost] of MACHINES) {
     await createMachine(db, { code, name, manufacturer, sectorId: production, workstationId: ws.get(station) ?? null, downtimeCostPerHour: cost, active: true });

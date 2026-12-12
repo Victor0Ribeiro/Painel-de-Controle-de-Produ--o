@@ -128,7 +128,9 @@ export async function setProvisionalSecret(db: Db, id: number, secret: Provision
   if (!hashes.pin && !hashes.password) throw badRequest('Informe um PIN ou uma senha.');
   await run(
     db,
-    'UPDATE mrp.operators SET pin_hash = COALESCE(?, pin_hash), password_hash = COALESCE(?, password_hash), must_change_secret = 1 WHERE id = ?',
+    // A new provisional secret also unlocks an account locked by wrong attempts.
+    `UPDATE mrp.operators SET pin_hash = COALESCE(?, pin_hash), password_hash = COALESCE(?, password_hash), must_change_secret = 1,
+       failed_logins = 0, locked_until = NULL WHERE id = ?`,
     hashes.pin, hashes.password, id,
   );
   return getPerson(db, id);

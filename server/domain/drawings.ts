@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Db } from '../db.ts';
 import { currentActor } from '../context.ts';
-import type { FileStorage, UploadTarget } from '../storage.ts';
+import { isStoragePathUnder, type FileStorage, type UploadTarget } from '../storage.ts';
 import { all, badRequest, insert, notFound, nowStamp, one, run, tx } from './common.ts';
 import { getItemRow } from './items.ts';
 
@@ -124,9 +124,10 @@ export async function addRevision(db: Db, storage: FileStorage, itemId: number, 
   await getItemRow(db, itemId);
   const ext = input.path.split('.').pop() ?? '';
   const contentType = Object.entries(DRAWING_FILE_TYPES).find(([, e]) => e === ext)?.[0];
-  if (!input.path.startsWith(`items/${itemId}/`) || !contentType) throw badRequest('Arquivo inválido para este item.');
+  if (!isStoragePathUnder(input.path, `items/${itemId}/`) || !contentType) throw badRequest('Arquivo inválido para este item.');
   const size = await storage.sizeOf(input.path);
   if (size === null) throw badRequest('O arquivo não chegou ao armazenamento. Envie de novo.');
+  if (size > MAX_DRAWING_BYTES) throw badRequest('O arquivo precisa ter até 20 MB.');
 
   await tx(db, async (t) => {
     let drawingId = input.drawingId ?? null;

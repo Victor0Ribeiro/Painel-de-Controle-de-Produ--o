@@ -8,7 +8,7 @@ import { useAuth } from '../auth.tsx';
 import { attempt, Avatar, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, useLoad } from '../components/ui.tsx';
 import { SHIFT_LABEL, fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
 import { useResources } from '../resources.tsx';
-import { blockReason } from './Production.tsx';
+import { blockReason, MachineDownNotice } from './Production.tsx';
 
 const REFRESH_MS = 20_000;
 
@@ -92,10 +92,11 @@ function CurrentTask({ entry: e, onStart, onReport }: { entry: QueueEntry; onSta
       <div className={isLate(e.due_date, 'ABERTA') ? 'qty-short' : 'muted'}>Entrega {fmtDate(e.due_date)}</div>
       {e.started_at && <div className="muted small">Iniciada {fmtDateTime(e.started_at)}</div>}
 
+      {e.machine_down && <MachineDownNotice number={e.machine_down} />}
       {!active && reason && e.process_code !== 'SEPARACAO' && (
         <div className="gate" style={{ marginTop: 14 }}>
           <Icon name="alert" size={18} />
-          <div><strong>Ainda não pode começar</strong>{e.waiting_for ? `A etapa ${e.waiting_for} precisa ser concluída antes.` : 'O material desta etapa ainda não foi separado pelo almoxarifado.'}</div>
+          <div><strong>Ainda não pode começar</strong>{e.machine_down ? `A máquina deste posto está parada (chamado ${e.machine_down}). Aguarde a manutenção liberar.` : e.waiting_for ? `A etapa ${e.waiting_for} precisa ser concluída antes.` : 'O material desta etapa ainda não foi separado pelo almoxarifado.'}</div>
         </div>
       )}
 

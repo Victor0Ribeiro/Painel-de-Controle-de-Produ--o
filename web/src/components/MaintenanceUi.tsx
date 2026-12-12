@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   MAINTENANCE_STATUS_LABEL, PRIORITY_LABEL, URGENCY_LABEL,
   type MaintenanceDetail, type MaintenancePhoto, type MaintenanceStatus, type PhotoStage, type Urgency,
@@ -8,6 +8,7 @@ import { api } from '../api.ts';
 import { fmtDateTime } from '../format.ts';
 import { Icon } from './icons.tsx';
 import { toast } from './ui.tsx';
+import { disablePush, enablePush, pushState, type PushState } from '../pwa.ts';
 
 /* Pieces shared by the maintenance screens: badges, photo upload and gallery, money. */
 
@@ -117,5 +118,39 @@ export function PhotoGallery({ photos }: { photos: MaintenancePhoto[] }) {
         </a>
       ))}
     </div>
+  );
+}
+
+const PUSH_HINT: Record<PushState, string> = {
+  unsupported: 'Este aparelho não recebe avisos. No iPhone, adicione o site à tela de início e abra por lá.',
+  unconfigured: 'Os avisos ainda não foram configurados no servidor.',
+  denied: 'Os avisos estão bloqueados nas configurações do navegador para este site.',
+  off: 'Receba no celular os chamados que pararem a produção ou comprometerem a segurança.',
+  on: 'Este aparelho recebe os chamados urgentes.',
+};
+
+/** Turns on/off the phone notification of urgent tickets for this device (maintenance team). */
+export function PushToggle() {
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { pushState().then(setState).catch(() => setState('unsupported')); }, []);
+  if (!state) return null;
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const next = state === 'on' ? await disablePush() : await enablePush();
+      setState(next);
+      toast(next === 'on' ? 'Avisos ligados neste aparelho' : next === 'off' ? 'Avisos desligados neste aparelho' : PUSH_HINT[next], next === 'on' || next === 'off' ? 'ok' : 'error');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const canToggle = state === 'on' || state === 'off';
+  return (
+    <button type="button" className={`btn ${state === 'on' ? 'btn-ok' : ''}`} title={PUSH_HINT[state]} disabled={busy || !canToggle} onClick={() => void toggle()}>
+      <Icon name="alert" size={15} /> {state === 'on' ? 'Avisos ligados' : 'Ativar avisos'}
+    </button>
   );
 }

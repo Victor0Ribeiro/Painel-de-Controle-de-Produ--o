@@ -19,6 +19,8 @@ import { qualityRoutes } from './quality-routes.ts';
 import { maintenanceRoutes } from './maintenance-routes.ts';
 import { supplyRoutes } from './supply-routes.ts';
 import { salesRoutes } from './sales-routes.ts';
+import { SECURITY_HEADERS } from './csp.ts';
+import { pushFromEnv, type PushService } from './domain/push.ts';
 import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
 import * as v from './validation.ts';
 
@@ -203,10 +205,10 @@ function errorHandler(error: unknown, _req: Request, res: Response, _next: NextF
   res.status(500).json({ error: 'Erro interno no servidor.' });
 }
 
-function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'same-origin');
+function securityHeaders(req: Request, res: Response, next: NextFunction): void {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+  // API answers carry personal data: never kept by the browser or a proxy cache.
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   next();
 }
 
@@ -217,6 +219,8 @@ export interface AppOptions {
   limiter?: LoginLimiter;
   /** Drawing files; default: Supabase Storage when configured, else a local folder. */
   storage?: FileStorage;
+  /** Phone alerts; default: Web Push when VAPID keys are configured, else off. */
+  push?: PushService;
 }
 
 const DEFAULT_UPLOADS_DIR = join(process.cwd(), 'data', 'uploads');
@@ -255,7 +259,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api', salesRoutes(db));
   app.use('/api', qualityRoutes(db));
   app.use('/api', supplyRoutes(db));
-  app.use('/api', maintenanceRoutes(db, storage));
+  app.use('/api', maintenanceRoutes(db, storage, options.push ?? pushFromEnv()));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });
 

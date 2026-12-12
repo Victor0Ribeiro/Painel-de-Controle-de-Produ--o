@@ -4,9 +4,9 @@ import { MAINTENANCE_STATUS_LABEL, type MaintenanceStatus, type MaintenanceSumma
 import { api, qs } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { Icon } from '../components/icons.tsx';
-import { ageOf, MaintenanceStatusBadge, PriorityTag, UrgencyBadge } from '../components/MaintenanceUi.tsx';
+import { ageOf, MaintenanceStatusBadge, PriorityTag, PushToggle, UrgencyBadge } from '../components/MaintenanceUi.tsx';
 import { Empty, ErrorBox, PageHeader, useLoad } from '../components/ui.tsx';
-import { fmtDateTime } from '../format.ts';
+import { fmtDate, fmtDateTime, today } from '../format.ts';
 
 type View = 'abertos' | 'meus' | 'encerrados' | 'todos';
 
@@ -31,7 +31,12 @@ export default function Maintenance() {
       <PageHeader
         title="Chamados de manutenção"
         subtitle="Qualquer pessoa abre; a manutenção atende, documenta e encerra."
-        actions={<Link to="/manutencao/novo" className="btn btn-primary"><Icon name="plus" size={16} /> Abrir chamado</Link>}
+        actions={(
+          <>
+            {maintenance && <PushToggle />}
+            <Link to="/manutencao/novo" className="btn btn-primary"><Icon name="plus" size={16} /> Abrir chamado</Link>
+          </>
+        )}
       />
       <div className="row" style={{ marginBottom: 12 }}>
         <div className="chips">
@@ -65,6 +70,11 @@ export default function Maintenance() {
                   <MaintenanceStatusBadge status={r.status} />
                   <UrgencyBadge urgency={r.urgency} />
                   <PriorityTag priority={r.priority} />
+                  {r.plan_id && r.due_date && (
+                    <span className={`badge ${r.status !== 'ENCERRADO' && r.status !== 'CANCELADO' && r.due_date < today() ? 'urg-parou' : 'mstatus-analise'}`}>
+                      <Icon name="calendar" size={12} /> Programada · {fmtDate(r.due_date)}
+                    </span>
+                  )}
                 </div>
                 <div className="mticket-machine">
                   <Icon name="wrench" size={14} />

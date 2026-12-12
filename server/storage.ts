@@ -19,6 +19,9 @@ const MAX_LOCAL_UPLOAD = '25mb';
 /** Only paths created by the server are accepted: items/<itemId>/<uuid>.<ext> or maintenance/<id>/<uuid>.<ext>. */
 export const STORAGE_PATH = /^(items|maintenance)\/\d+\/[0-9a-f-]{36}\.(pdf|png|jpg|webp)$/;
 
+/** Uploaded file paths come from the browser: only server-shaped paths under the expected folder are accepted. */
+export const isStoragePathUnder = (path: string, prefix: string): boolean => STORAGE_PATH.test(path) && path.startsWith(prefix);
+
 export interface UploadTarget {
   url: string;
   method: 'PUT';

@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import type { Db, SqlParam } from '../db.ts';
-import type { FileStorage, UploadTarget } from '../storage.ts';
+import { isStoragePathUnder, type FileStorage, type UploadTarget } from '../storage.ts';
 import { AppError, all, badRequest, conflict, insert, notFound, nowStamp, one, run, tx } from './common.ts';
 import {
   CAUSE_LABEL, CLOSED_STATUSES, defaultPriority, isExternal, MAINTENANCE_STATUS_LABEL, PRIORITY_LABEL, URGENCY_LABEL,
-  type Cause, type MaintenanceDetail, type MaintenanceStatus, type MaintenanceSummary, type MaintenanceType,
+  type Cause, type ChecklistItem, type MaintenanceDetail, type MaintenanceStatus, type MaintenanceSummary, type MaintenanceType,
   type PhotoStage, type ResourceKind, type Urgency,
 } from './maintenance-types.ts';
 import { nextDocNumber } from './purchasing.ts';
+import { assertChecklistDone, finishPlanCycle } from './maintenance-plans.ts';
 
 /*
  * Ordens de manutenção (OM). Anyone opens a ticket; only the maintenance team answers it:
@@ -76,7 +77,7 @@ export const hoursBetween = (from: string, to: string): number => (stampMs(to) -
 const SUMMARY_SELECT = `
   SELECT o.id, o.number, o.status, o.urgency, o.type, o.priority, o.reported_cause, o.description,
          o.machine_id, m.code AS machine_code, m.name AS machine_name, o.sector_id, s.name AS sector_name,
-         o.machine_stopped, o.opened_by, op.name AS opened_by_name, o.opened_at, o.started_at, o.closed_at
+         o.machine_stopped, o.opened_by, op.name AS opened_by_name, o.opened_at, o.started_at, o.closed_at, o.plan_id, o.due_date
   FROM mrp.maintenance_orders o
   LEFT JOIN mrp.machines m ON m.id = o.machine_id
   LEFT JOIN mrp.sectors s ON s.id = o.sector_id
@@ -102,16 +103,17 @@ export function listMaintenance(db: Db, filters: ListFilters = {}): Promise<Main
 }
 
 export async function getMaintenance(db: Db, id: number): Promise<MaintenanceDetail> {
-  const [order, workers, resources, photos, events] = await Promise.all([
-    one<Omit<MaintenanceDetail, 'workers' | 'resources' | 'photos' | 'events'>>(
+  const [order, workers, resources, photos, events, checklist] = await Promise.all([
+    one<Omit<MaintenanceDetail, 'workers' | 'resources' | 'photos' | 'events' | 'checklist' | 'costs_visible'>>(
       db,
       `SELECT o.id, o.number, o.status, o.urgency, o.type, o.priority, o.reported_cause, o.description,
               o.machine_id, m.code AS machine_code, m.name AS machine_name, o.sector_id, s.name AS sector_name,
               o.machine_stopped, o.opened_by, op.name AS opened_by_name, o.opened_at, o.started_at, o.closed_at,
               cb.name AS closed_by_name, o.solution, o.confirmed_cause, o.work_start, o.work_end, o.released_at,
               o.downtime_hours, o.downtime_cost_per_hour, o.downtime_cost, o.external_cost, o.cancel_reason,
-              m.downtime_cost_per_hour AS machine_downtime_cost_per_hour
+              m.downtime_cost_per_hour AS machine_downtime_cost_per_hour, o.plan_id, o.due_date, pl.title AS plan_title
        FROM mrp.maintenance_orders o
+       LEFT JOIN mrp.maintenance_plans pl ON pl.id = o.plan_id
        LEFT JOIN mrp.machines m ON m.id = o.machine_id
        LEFT JOIN mrp.sectors s ON s.id = o.sector_id
        LEFT JOIN mrp.operators op ON op.id = o.opened_by
@@ -143,9 +145,25 @@ export async function getMaintenance(db: Db, id: number): Promise<MaintenanceDet
        FROM mrp.maintenance_events e LEFT JOIN mrp.operators p ON p.id = e.operator_id WHERE e.maintenance_id = ? ORDER BY e.id`,
       id,
     ),
+    all<ChecklistItem>(
+      db,
+      `SELECT c.id, c.position, c.label, c.result, c.note, p.name AS checked_by_name, c.checked_at
+       FROM mrp.maintenance_checklist c LEFT JOIN mrp.operators p ON p.id = c.checked_by WHERE c.maintenance_id = ? ORDER BY c.position, c.id`,
+      id,
+    ),
   ]);
   if (!order) throw notFound('Chamado de manutenção');
-  return { ...order, workers, resources, photos, events };
+  return { ...order, workers, resources, photos, events, checklist, costs_visible: true };
+}
+
+/** Who only follows a ticket (not maintenance, not management) sees what was done, not what it cost. */
+export function hideCosts(detail: MaintenanceDetail): MaintenanceDetail {
+  return {
+    ...detail,
+    costs_visible: false,
+    downtime_cost_per_hour: null, downtime_cost: null, external_cost: null, machine_downtime_cost_per_hour: null,
+    resources: detail.resources.map((r) => ({ ...r, unit_cost: null, supplier: null })),
+  };
 }
 
 /** Everyone active who can be listed as having worked on a ticket; the maintenance team first. */
@@ -251,6 +269,7 @@ export async function changeStatus(db: Db, id: number, status: MaintenanceStatus
       status, started, status === 'CANCELADO' ? now : null, status === 'CANCELADO' ? requester.id : null,
       status === 'CANCELADO' ? note?.trim() ?? null : null, id,
     );
+    if (status === 'CANCELADO') await finishPlanCycle(t, id, false);
     const suffix = note?.trim() ? ` — ${note.trim()}` : '';
     await logMaintenance(t, id, 'STATUS', `${MAINTENANCE_STATUS_LABEL[row.status]} → ${MAINTENANCE_STATUS_LABEL[status]}${suffix}`, requester.id);
   });
@@ -296,9 +315,10 @@ export async function addPhoto(
   await checkPhotoAccess(db, id, input.stage, requester);
   const ext = input.path.split('.').pop() ?? '';
   const contentType = Object.entries(PHOTO_TYPES).find(([, e]) => e === ext)?.[0];
-  if (!input.path.startsWith(`maintenance/${id}/`) || !contentType) throw badRequest('Foto inválida para este chamado.');
+  if (!isStoragePathUnder(input.path, `maintenance/${id}/`) || !contentType) throw badRequest('Foto inválida para este chamado.');
   const size = await storage.sizeOf(input.path);
   if (size === null) throw badRequest('A foto não chegou ao armazenamento. Envie de novo.');
+  if (size > MAX_PHOTO_BYTES) throw badRequest('A foto precisa ter até 10 MB.');
   await run(
     db,
     `INSERT INTO mrp.maintenance_photos (maintenance_id, stage, storage_path, file_name, content_type, size_bytes, uploaded_by, uploaded_at)
@@ -387,6 +407,7 @@ export async function closeMaintenance(db: Db, id: number, input: CloseInput, re
   await tx(db, async (t) => {
     const row = await lockOrderRow(t, id);
     if (isClosed(row.status)) throw conflict('Este chamado já foi encerrado.');
+    await assertChecklistDone(t, id);
     const close = await prepareClose(t, row, input);
     for (const worker of input.workers) {
       if (!(await one(t, 'SELECT id FROM mrp.operators WHERE id = ?', worker.operatorId))) throw notFound('Colaborador');
@@ -411,6 +432,7 @@ export async function closeMaintenance(db: Db, id: number, input: CloseInput, re
       close.workStart, now, requester.id, input.solution.trim(), input.confirmedCause, close.workStart, close.workEnd, close.releasedAt,
       close.downtimeHours, close.ratePerHour, close.downtimeCost, close.externalCost, id,
     );
+    await finishPlanCycle(t, id, true);
     const loss = close.downtimeCost ? `, prejuízo da parada ${brl(close.downtimeCost)}` : '';
     await logMaintenance(t, id, 'ENCERRAMENTO', `Encerrado. Causa: ${CAUSE_LABEL[input.confirmedCause]}. Custo externo ${brl(close.externalCost)}${loss}.`, requester.id);
   });

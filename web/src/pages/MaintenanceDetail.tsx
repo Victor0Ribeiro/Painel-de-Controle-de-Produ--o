@@ -12,7 +12,8 @@ import {
   ageOf, fmtHours, fmtMoney, MaintenanceStatusBadge, PhotoButton, PhotoGallery, PriorityTag, UrgencyBadge,
 } from '../components/MaintenanceUi.tsx';
 import { attempt, ConfirmDialog, ErrorBox, Field, Modal, PageHeader, useLoad } from '../components/ui.tsx';
-import { fmtDateTime, fmtQty } from '../format.ts';
+import { fmtDate, fmtDateTime, fmtQty, today } from '../format.ts';
+import { Checklist } from '../components/MaintenanceChecklist.tsx';
 import { TicketForm, type TicketFields } from './MaintenanceNew.tsx';
 
 /** One maintenance ticket: details, photos, history and comments; the maintenance team answers and closes it here. */
@@ -54,6 +55,11 @@ export default function MaintenanceDetail() {
           <PriorityTag priority={order.priority} />
           <span className="badge">{MAINTENANCE_TYPE_LABEL[order.type]}</span>
           {order.machine_stopped === 1 && !closed && <span className="badge urg-parou"><Icon name="clock" size={12} /> Máquina parada {ageOf(order.opened_at)}</span>}
+          {order.plan_title && (
+            <span className={`badge ${!closed && order.due_date && order.due_date < today() ? 'urg-parou' : 'mstatus-analise'}`}>
+              <Icon name="calendar" size={12} /> {order.plan_title} · vence {fmtDate(order.due_date)}
+            </span>
+          )}
         </div>
         <dl className="detail-grid">
           <div><dt>Aberto por</dt><dd>{order.opened_by_name ?? '—'} · {fmtDateTime(order.opened_at)}</dd></div>
@@ -78,6 +84,7 @@ export default function MaintenanceDetail() {
         </section>
       )}
 
+      {order.checklist.length > 0 && <Checklist order={order} editable={maintenance && !closed} onChange={set} />}
       {closing && <CloseForm order={order} onPhotos={set} onCancel={() => setClosing(false)} onClosed={(next) => { set(next); setClosing(false); }} />}
       {order.status === 'ENCERRADO' && <ClosingReport order={order} />}
 
@@ -120,26 +127,28 @@ function ClosingReport({ order }: { order: Detail }) {
       {order.resources.length > 0 && (
         <div className="table-wrap" style={{ marginTop: 12 }}>
           <table>
-            <thead><tr><th>Recurso</th><th>Descrição</th><th className="num">Qtd.</th><th className="num">Unitário</th><th className="num">Total</th></tr></thead>
+            <thead><tr><th>Recurso</th><th>Descrição</th><th className="num">Qtd.</th>{order.costs_visible && <><th className="num">Unitário</th><th className="num">Total</th></>}</tr></thead>
             <tbody>
               {order.resources.map((r) => (
                 <tr key={r.id}>
                   <td className="small">{RESOURCE_KIND_LABEL[r.kind]}</td>
                   <td>{r.description}{r.supplier ? <span className="muted small"> · {r.supplier}</span> : null}</td>
                   <td className="num">{fmtQty(r.quantity)}</td>
-                  <td className="num">{r.unit_cost == null ? <span className="muted">estoque</span> : fmtMoney(r.unit_cost)}</td>
-                  <td className="num">{r.unit_cost == null ? '—' : fmtMoney(r.unit_cost * r.quantity)}</td>
+                  {order.costs_visible && <>
+                    <td className="num">{r.unit_cost == null ? <span className="muted">estoque</span> : fmtMoney(r.unit_cost)}</td>
+                    <td className="num">{r.unit_cost == null ? '—' : fmtMoney(r.unit_cost * r.quantity)}</td>
+                  </>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <div className="close-summary">
+      {order.costs_visible && <div className="close-summary">
         <span>Custo externo: <b>{fmtMoney(order.external_cost)}</b></span>
         {order.machine_stopped === 1 && <span>Prejuízo da parada: <b>{fmtMoney(order.downtime_cost)}</b>{order.downtime_cost_per_hour != null && <span className="muted small"> ({fmtMoney(order.downtime_cost_per_hour)}/h)</span>}</span>}
         <span>Total para a empresa: <b>{fmtMoney(total)}</b></span>
-      </div>
+      </div>}
     </section>
   );
 }

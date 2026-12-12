@@ -132,6 +132,7 @@ export interface BoardTicket {
   blocking_count: number;
   waiting_for: string | null;
   materials_pending: number;
+  machine_down: string | null;
   ready: number;
 }
 
@@ -153,7 +154,7 @@ export async function productionBoard(db: Db): Promise<BoardTicket[]> {
      WHERE op.status <> 'CONCLUIDA' AND o.status NOT IN ('CONCLUIDA', 'CANCELADA')`,
   );
   return rows
-    .map((t) => ({ ...t, ready: t.blocking_count === 0 && t.materials_pending === 0 ? 1 : 0 }))
+    .map((t) => ({ ...t, ready: t.blocking_count === 0 && t.materials_pending === 0 && !t.machine_down ? 1 : 0 }))
     .sort((a, b) => (a.status === 'EM_ANDAMENTO' ? 0 : 1) - (b.status === 'EM_ANDAMENTO' ? 0 : 1)
       || b.ready - a.ready || a.priority - b.priority
       || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || a.order_id - b.order_id);

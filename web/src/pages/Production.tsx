@@ -12,7 +12,8 @@ import { usePersisted } from '../usePersisted.ts';
 const REFRESH_MS = 20_000;
 
 /** Why a ticket cannot move yet, in plain words. */
-export function blockReason(t: { waiting_for: string | null; materials_pending: number }): string | null {
+export function blockReason(t: { waiting_for: string | null; materials_pending: number; machine_down?: string | null }): string | null {
+  if (t.machine_down) return `máquina parada (${t.machine_down})`;
   if (t.waiting_for) return `aguarda ${t.waiting_for}`;
   if (t.materials_pending > 0) return 'falta separar material';
   return null;
@@ -87,6 +88,7 @@ export default function Production() {
                   <div><span className="mono strong">{t.item_code}</span> · <strong>{fmtQty(t.quantity)} {t.unit}</strong></div>
                   <div className="small muted ellipsis">{t.item_description}</div>
                   <div className="small">{t.workstation_name ?? 'sem posto'} — {t.operators ?? <span className="qty-short">sem operador</span>}</div>
+                  {t.machine_down && <MachineDownNotice number={t.machine_down} />}
                   <div className={`small ${isLate(t.due_date, 'ABERTA') ? 'qty-short' : 'muted'}`}>
                     entrega {fmtDate(t.due_date)}{t.started_at && ` · início ${fmtDateTime(t.started_at)}`}
                   </div>
@@ -109,5 +111,14 @@ export default function Production() {
       </div>
       {reporting && <ReportDialog target={reporting} onClose={() => setReporting(null)} onDone={() => { setReporting(null); board.reload(); }} />}
     </>
+  );
+}
+
+/** The workstation's machine has an open "parou a produção" ticket. */
+export function MachineDownNotice({ number }: { number: string }) {
+  return (
+    <div className="machine-down" role="status">
+      <Icon name="wrench" size={14} /> Máquina parada — chamado {number}
+    </div>
   );
 }

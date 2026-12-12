@@ -57,6 +57,8 @@ export const CAPABILITIES = {
   'resources.write': ['PPCP', 'TI'],
   /** Abrir chamado de manutenção, acompanhar e comentar os próprios. */
   'maintenance.open': ALL,
+  /** Painel de TV da fábrica (OPs do dia, atrasos, máquinas paradas). */
+  'panel.tv': ALL,
   /** Responder chamados: mudar status, editar, documentar e encerrar. Só a manutenção. */
   'maintenance.work': ['MANUTENCAO'],
   /** Cadastro de máquinas e equipamentos (endereço: setor/bancada). */

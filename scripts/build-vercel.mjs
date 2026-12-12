@@ -5,6 +5,7 @@
 import { execSync } from 'node:child_process';
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+import { SECURITY_HEADERS } from '../server/csp.ts';
 
 const OUT = '.vercel/output';
 const FUNC = `${OUT}/functions/api.func`;
@@ -50,6 +51,7 @@ await writeFile(`${FUNC}/.vc-config.json`, JSON.stringify({
 await writeFile(`${OUT}/config.json`, JSON.stringify({
   version: 3,
   routes: [
+    { src: '^/(.*)$', headers: SECURITY_HEADERS, continue: true },
     { src: '^/api(/.*)?$', dest: '/api' },
     { handle: 'filesystem' },
     { src: '^/(.*)$', dest: '/index.html' },

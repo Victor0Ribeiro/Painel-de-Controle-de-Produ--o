@@ -8,6 +8,8 @@ import { Avatar, Toaster } from './components/ui.tsx';
 import { AuthGate, useAuth, type Me } from './auth.tsx';
 import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './theme.ts';
 import { usePersisted } from './usePersisted.ts';
+import { OfflineReports } from './components/OfflineReports.tsx';
+import { registerServiceWorker } from './pwa.ts';
 import './styles.css';
 
 // Each screen is downloaded when first opened: the first load stays small (matters on phones).
@@ -44,6 +46,8 @@ const Maintenance = lazy(() => import('./pages/Maintenance.tsx'));
 const MaintenanceDetail = lazy(() => import('./pages/MaintenanceDetail.tsx'));
 const MaintenanceNew = lazy(() => import('./pages/MaintenanceNew.tsx'));
 const MaintenanceReport = lazy(() => import('./pages/MaintenanceReport.tsx'));
+const MaintenancePlans = lazy(() => import('./pages/MaintenancePlans.tsx'));
+const TvPanel = lazy(() => import('./pages/TvPanel.tsx'));
 
 const Loading = () => <p className="empty">Carregando…</p>;
 
@@ -92,6 +96,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
       { to: '/sequencias', label: 'Sequência por pessoa', icon: 'queue', access: 'production.assign', element: <Sequences /> },
       { to: '/ler-qr', label: 'Ler QR da etapa', short: 'Ler QR', icon: 'search', access: 'production.report', element: <ScanQr /> },
       { to: '/meu-posto', label: 'Meu posto', short: 'Meu posto', icon: 'user', access: 'production.report', element: <MyStation /> },
+      { to: '/painel-tv', label: 'Painel de TV', icon: 'monitor', access: 'panel.tv', element: <TvPanel /> },
     ],
   },
   {
@@ -99,6 +104,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
     screens: [
       { to: '/manutencao', label: 'Chamados de manutenção', short: 'Chamados', icon: 'wrench', end: true, access: 'maintenance.open', element: <Maintenance /> },
       { to: '/manutencao/maquinas', label: 'Máquinas', icon: 'factory', access: 'maintenance.open', element: <Machines /> },
+      { to: '/manutencao/planos', label: 'Preventiva programada', icon: 'calendar', access: 'maintenance.machines', element: <MaintenancePlans /> },
       { to: '/manutencao/indicadores', label: 'Indicadores da manutenção', icon: 'target', access: 'maintenance.reports', element: <MaintenanceReport /> },
     ],
   },
@@ -165,6 +171,11 @@ function Shell() {
   const bottom = screens.filter((s) => s.short).slice(0, BOTTOM_NAV_SIZE);
   const newOrder = can('orders.write');
 
+  // Big screen for the factory: no menu, fills the TV.
+  if (location.pathname === '/painel-tv' && can('panel.tv')) {
+    return <Suspense fallback={<Loading />}><TvPanel /></Suspense>;
+  }
+
   if (location.pathname.endsWith('/imprimir')) {
     return (
       <Suspense fallback={<Loading />}>
@@ -229,6 +240,7 @@ function Shell() {
           {newOrder && <Link to="/ordens/nova" className="btn btn-primary topbar-cta"><Icon name="plus" size={16} /> <span>Nova OP</span></Link>}
         </header>
         <main className="content">
+          <OfflineReports />
           <Suspense fallback={<Loading />}>
           <Routes>
             {screens.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
@@ -268,6 +280,7 @@ function NoAccess() {
 }
 
 applyTheme(readTheme());
+registerServiceWorker();
 const root = document.getElementById('root');
 if (!root) throw new Error('#root não encontrado');
 createRoot(root).render(

@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CAUSE_LABEL, MAINTENANCE_STATUS_LABEL, MAINTENANCE_TYPE_LABEL, URGENCY_LABEL,
-  type Cause, type CountRow, type MaintenanceReport as Report, type MaintenanceStatus, type MaintenanceType, type Urgency,
+  type Cause, type CountRow, type CriticalPart, type OeeRow, type MaintenanceReport as Report, type MaintenanceStatus, type MaintenanceType, type Urgency,
 } from '../../../server/domain/maintenance-types.ts';
 import { api } from '../api.ts';
 import { ageOf, fmtHours, fmtMoney, UrgencyBadge } from '../components/MaintenanceUi.tsx';
 import { Empty, ErrorBox, Field, Kpi, PageHeader, useLoad } from '../components/ui.tsx';
 import { daysFromToday, fmtQty, today } from '../format.ts';
+
+type FullReport = Report & { oee: OeeRow[]; critical_parts: CriticalPart[] };
 
 /**
  * Horizontal bars of one measure (single hue). The number is written next to every bar,
@@ -35,7 +37,7 @@ const counts = (rows: CountRow[]) => rows.map((r) => ({ key: r.key, value: r.cou
 export default function MaintenanceReport() {
   const [from, setFrom] = useState(daysFromToday(-30));
   const [to, setTo] = useState(today());
-  const report = useLoad(() => api.get<Report>(`/maintenance/report?from=${from}&to=${to}`), `maintenance-report-${from}-${to}`);
+  const report = useLoad(() => api.get<FullReport>(`/maintenance/report?from=${from}&to=${to}`), `maintenance-report-${from}-${to}`);
   const r = report.data;
 
   return (
@@ -68,6 +70,8 @@ export default function MaintenanceReport() {
             <Kpi label="Peças e serviços de fora" value={fmtMoney(r.external_cost)} icon="package" />
             <Kpi label="Custo total" value={fmtMoney(r.downtime_cost + r.external_cost)} icon="sheet" />
           </div>
+          <OeeCard rows={r.oee} />
+          {r.critical_parts.length > 0 && <CriticalPartsCard parts={r.critical_parts} />}
 
           <section className="card">
             <div className="card-head"><h2>Máquinas que mais quebram</h2></div>
@@ -146,5 +150,71 @@ export default function MaintenanceReport() {
         </>
       )}
     </>
+  );
+}
+
+const pct = (value: number | null): string => (value === null ? '—' : `${Math.round(value * 100)}%`);
+
+/** OEE per machine: availability (maintenance) × performance (standard times) × quality (first pass). */
+function OeeCard({ rows }: { rows: OeeRow[] }) {
+  const shown = rows.filter((r) => r.planned_hours > 0);
+  return (
+    <section className="card">
+      <div className="card-head"><h2>OEE por máquina</h2></div>
+      <p className="small muted" style={{ marginTop: 0 }}>
+        Disponibilidade = tempo sem parada ÷ horas disponíveis (dias úteis × horas por dia da máquina). Performance = horas-padrão das peças
+        apontadas no posto ÷ horas que rodou. Qualidade = boas de primeira ÷ todas as peças. Sem tempo padrão nas etapas, a performance e o OEE ficam em branco.
+      </p>
+      {shown.length === 0 ? <Empty icon="factory">Nenhuma máquina ativa no período.</Empty> : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Máquina</th><th className="num">Disponibilidade</th><th className="num">Performance</th><th className="num">Qualidade</th><th>OEE</th><th className="num">Horas paradas</th><th className="num">Peças</th></tr>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.machine_id}>
+                  <td><span className="mono strong">{r.code}</span> <span className="small">{r.name}</span>{r.workstation_name ? <div className="small muted">{r.workstation_name}</div> : <div className="small muted">sem posto: sem peças</div>}</td>
+                  <td className="num">{pct(r.availability)}</td>
+                  <td className="num" title={r.performance === null ? 'Sem apontamento ou sem tempo padrão' : undefined}>{pct(r.performance)}</td>
+                  <td className="num">{pct(r.quality)}</td>
+                  <td>
+                    {r.oee === null ? <span className="muted">—</span> : (
+                      <div className="hbar-row"><div className="hbar-track"><div className="hbar-fill" style={{ width: `${Math.round(r.oee * 100)}%` }} /></div><span className="strong">{pct(r.oee)}</span></div>
+                    )}
+                  </td>
+                  <td className="num">{fmtHours(r.downtime_hours)} <span className="muted small">de {fmtHours(r.planned_hours)}</span></td>
+                  <td className="num">{fmtQty(r.pieces)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Critical spare parts of the machines whose stock is under the minimum (they show up in purchase suggestions). */
+function CriticalPartsCard({ parts }: { parts: CriticalPart[] }) {
+  return (
+    <section className="card">
+      <div className="card-head"><h2>Peças críticas abaixo do mínimo</h2><Link to="/compras" className="btn btn-sm">Ver compras</Link></div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Peça</th><th className="num">Estoque</th><th className="num">Mínimo</th><th>Máquinas</th></tr></thead>
+          <tbody>
+            {parts.map((p) => (
+              <tr key={p.item_id}>
+                <td><span className="mono strong">{p.item_code}</span> {p.item_description}</td>
+                <td className="num qty-short">{fmtQty(p.stock)} {p.unit}</td>
+                <td className="num">{fmtQty(p.safety_stock)}</td>
+                <td className="small">{p.machines}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

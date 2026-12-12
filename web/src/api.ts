@@ -22,12 +22,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const message = payload && typeof payload === 'object' && 'error' in payload ? String(payload.error) : `Erro ${response.status}`;
     // Session expired or badge deactivated: send the user back to the login screen.
     if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    // A provisional PIN/password was set meanwhile: the app asks for a new one before anything else.
+    if (response.status === 403 && payload && typeof payload === 'object' && 'mustChange' in payload) window.dispatchEvent(new Event(MUST_CHANGE_EVENT));
     throw new ApiError(response.status, message);
   }
   return payload as T;
 }
 
 export const UNAUTHORIZED_EVENT = 'mrp-unauthorized';
+export const MUST_CHANGE_EVENT = 'mrp-must-change';
 
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),

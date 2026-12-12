@@ -113,16 +113,26 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 - **Almoxarifado.** Separação por OP, com baixa no estoque.
 - **Estoque.** Saldo, reservado (das OPs e dos pedidos aprovados), disponível, separado e a produzir.
 - **Linha de produção**, **Sequência por pessoa** e **Meu posto**: o quadro por setor, a fila de cada um e a tela
-  grandona do operador.
+  grandona do operador. Se a máquina do posto está parada por um chamado, a etapa não começa até a manutenção
+  liberar.
+- **Apontamento sem internet.** Se cai a conexão, o apontamento fica guardado no celular e vai sozinho quando ela
+  volta, sem duplicar.
+- **Painel de TV.** Tela escura pra deixar na TV da fábrica: OPs em produção, atrasadas e entregas do dia, máquinas
+  paradas, chamados urgentes e preventivas atrasadas. Atualiza a cada 30 s.
 
 **Manutenção**
 - **Chamados de manutenção.** Qualquer um abre (inclusive pelo QR colado na máquina): urgência, tipo, causa,
   máquina e foto. Só o pessoal da manutenção atende e encerra, e o encerramento exige o que foi feito, quem fez,
   quanto tempo, peças (as do estoque baixam sozinhas), custo de fora e foto. Máquina parada vira prejuízo pelo
-  custo/hora dela.
-- **Máquinas.** Cadastro endereçado por setor e posto, com o histórico de chamados e a etiqueta com QR.
+  custo/hora dela. Quem é da manutenção pode ligar o **aviso no celular** pra chamado que parou a produção ou é de
+  segurança (no iPhone, precisa adicionar o site à tela de início).
+- **Preventiva programada.** Plano por máquina com intervalo em dias e checklist. O chamado abre sozinho alguns
+  dias antes do vencimento, e só encerra com o checklist completo (item com problema exige observação).
+- **Máquinas.** Cadastro endereçado por setor e posto, horas de trabalho por dia, **peças críticas** (com estoque
+  mínimo), o histórico de chamados e a etiqueta com QR.
 - **Indicadores da manutenção.** Tempo médio de atendimento e de conclusão, máquinas que mais quebram, MTBF,
-  horas paradas, prejuízo, custo de fora, causas e o trabalho de cada técnico.
+  horas paradas, prejuízo, custo de fora, causas e o trabalho de cada técnico. Também o **OEE por máquina**
+  (disponibilidade × performance × qualidade) e as peças críticas abaixo do mínimo.
 
 **Gestão**
 - **Indicadores de qualidade.** FPY, % de retrabalho e % de refugo no período, com a pizza das peças e as tabelas
@@ -145,7 +155,11 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 
 - As tabelas ficam no schema **`mrp`**, separado do resto e fora da API pública do Supabase. Só o servidor acessa.
 - Na Vercel preciso destas variáveis: `DATABASE_URL` (Transaction pooler, porta 6543), `SESSION_SECRET`, `APP_TZ`,
-  `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (desenhos). Variável nova só vale depois de um deploy novo.
+  `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (desenhos). Pro aviso no celular: `VAPID_PUBLIC_KEY`,
+  `VAPID_PRIVATE_KEY` e `VAPID_SUBJECT` (gerar com `npx web-push generate-vapid-keys`). Variável nova só vale
+  depois de um deploy novo.
+- **Backup diário:** `node --env-file=.env scripts/backup-db.ts <pasta>` salva o schema `mrp` em JSON compactado e
+  guarda os 30 últimos.
 - Os **desenhos** ficam no Supabase Storage (bucket privado `drawings`). O navegador manda o arquivo direto por um
   link assinado e curto. Sem as chaves, só os desenhos ficam fora; o resto funciona.
 - Pra publicar: `npm run build:vercel` e depois `npx vercel deploy --prebuilt --prod`.

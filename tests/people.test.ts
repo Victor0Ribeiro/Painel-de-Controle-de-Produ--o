@@ -6,6 +6,7 @@ import { groupScore, ledSector, mean, personAverage, teamScore, type EvalPerson 
 import { one } from '../server/domain/common.ts';
 import { listSectors } from '../server/domain/people.ts';
 import { badgeAgent, emptyDb, masterAgent, operatorId, seededDb, TEST_SECRET } from './helpers.ts';
+import { SEED_PIN } from '../server/seed.ts';
 
 const appFor = async () => {
   const db = await seededDb();
@@ -28,7 +29,20 @@ describe('cadastro de colaboradores', () => {
 
     const api = await badgeAgent(app, '4001', '2468');
     expect((await api.get('/api/auth/me')).body).toMatchObject({ mustChange: true, roles: ['COMERCIAL', 'COMPRAS'] });
+    // Nothing else works until the provisional PIN is replaced.
+    const blocked = await api.get('/api/orders/export.xlsx');
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.mustChange).toBe(true);
+    expect((await api.post('/api/auth/change-secret').send({ current: '2468', next: '8642' })).status).toBe(200);
     expect((await api.get('/api/orders/export.xlsx')).status).toBe(200);
+  });
+
+  it('só o mestre altera a conta mestre', async () => {
+    const { db, app, owner } = await appFor();
+    const master = (await one<{ id: number }>(db, 'SELECT id FROM mrp.operators WHERE is_master = 1'))!.id;
+    const rh = await badgeAgent(app, '9001', SEED_PIN);
+    expect((await rh.post(`/api/people/${master}/secret`).send({ password: 'senha-trocada-123' })).status).toBe(403);
+    expect((await owner.post(`/api/people/${master}/secret`).send({ password: 'senha-trocada-123' })).status).toBe(200);
   });
 
   it('recusa PIN fora do padrão, perfil desconhecido e crachá repetido', async () => {

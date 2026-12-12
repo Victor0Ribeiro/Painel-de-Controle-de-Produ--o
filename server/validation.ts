@@ -3,7 +3,7 @@ import { badRequest } from './domain/common.ts';
 import { DRAWING_KINDS, MAX_DRAWING_BYTES } from './domain/drawings.ts';
 import { FINISHES, ITEM_CODE_PATTERN, ITEM_TYPES } from './domain/items.ts';
 import {
-  CAUSES, MAINTENANCE_STATUSES, MAINTENANCE_TYPES, PHOTO_STAGES, PRIORITIES, RESOURCE_KINDS, URGENCIES,
+  CAUSES, CHECK_RESULTS, MAINTENANCE_STATUSES, MAINTENANCE_TYPES, PHOTO_STAGES, PLAN_TYPES, PRIORITIES, RESOURCE_KINDS, URGENCIES,
 } from './domain/maintenance-types.ts';
 import { MAX_PHOTO_BYTES } from './domain/maintenance.ts';
 import { PURCHASE_STATUSES } from './domain/purchasing.ts';
@@ -149,6 +149,7 @@ export const reportSchema = z.object({
   scrap: qty,
   notes: text(300).nullable().optional(),
   storageLocation: text(50).nullable().optional(),
+  clientKey: z.string().uuid().nullable().optional(),
 });
 
 export const reworkSchema = z.object({
@@ -319,6 +320,7 @@ export const machineSchema = z.object({
   sectorId: optionalId,
   workstationId: optionalId,
   downtimeCostPerHour: money.nullable().optional(),
+  hoursPerDay: z.number().positive('Horas por dia maior que zero').max(24, 'No máximo 24 horas por dia').nullable().optional(),
   notes: text(500).nullable().optional(),
   active: z.boolean(),
 });
@@ -373,6 +375,27 @@ export const maintenanceCloseSchema = z.object({
     supplier: text(120).nullable().optional(),
   })).max(100),
 });
+
+export const planSchema = z.object({
+  machineId: id,
+  title: text(120).min(1, 'Dê um nome ao plano'),
+  type: z.enum(PLAN_TYPES),
+  intervalDays: z.number().int().min(1, 'Intervalo de pelo menos 1 dia').max(3650),
+  leadDays: z.number().int().min(0).max(365),
+  priority: z.number().int().min(1).max(4),
+  nextDue: date,
+  notes: text(500).nullable().optional(),
+  active: z.boolean(),
+  items: z.array(text(200)).max(60),
+});
+export const planQuery = z.object({ machineId: id.optional() });
+export const checklistSchema = z.object({ result: z.enum(CHECK_RESULTS).nullable(), note: text(500).nullable().optional() });
+export const machinePartSchema = z.object({ itemId: id, notes: text(200).nullable().optional() });
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().max(1000).refine((url) => url.startsWith('https://'), 'Endereço de aviso inválido'),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});
+export const pushUnsubscribeSchema = z.object({ endpoint: z.string().max(1000) });
 
 export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);

@@ -222,6 +222,14 @@ export interface ReportInput {
   scrap?: number;
   notes?: string | null;
   storageLocation?: string | null;
+  /** Set by the phone for each report; a report sent again (after the connection dropped) is ignored. */
+  clientKey?: string | null;
+}
+
+/** True when this phone report already reached the server (the retry of an offline report). */
+async function alreadyReported(t: Db, clientKey: string | null | undefined): Promise<boolean> {
+  if (!clientKey) return false;
+  return (await one(t, 'SELECT id FROM mrp.operation_reports WHERE client_key = ?', clientKey)) !== undefined;
 }
 
 /** Records one report on a started step: validates the quantities, updates totals, closes steps, opens replacement for scrap. */
@@ -253,9 +261,9 @@ async function applyReport(t: Db, op: OperationState, input: ReportInput): Promi
   const actorId = currentActor()?.id ?? null;
   const reportId = await insert(
     t,
-    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    op.id, op.order_id, input.operatorId ?? actorId, good, rework, scrap, input.notes?.trim() || null, nowStamp(), actorId,
+    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, client_key)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    op.id, op.order_id, input.operatorId ?? actorId, good, rework, scrap, input.notes?.trim() || null, nowStamp(), actorId, input.clientKey ?? null,
   );
   const parts = [good && `${good} boas`, rework && `${rework} para retrabalho`, scrap && `${scrap} refugo`].filter(Boolean).join(', ');
   const where = location ? ` (endereço ${location})` : '';
@@ -329,6 +337,7 @@ async function ensureStarted(t: Db, op: OperationState, operatorId: number | nul
 /** Partial report from the shop floor (QR of the step): starts the step if needed. */
 export async function reportOperation(db: Db, operationId: number, input: ReportInput): Promise<OrderDetail> {
   const orderId = await withLockedOperation(db, operationId, async (t, op) => {
+    if (await alreadyReported(t, input.clientKey)) return op.order_id;
     await assertOrderOpen(t, op.order_id);
     if (op.process_code === 'SEPARACAO') throw badRequest('A separação é apontada material a material, no almoxarifado.');
     if (op.status === 'CONCLUIDA') throw conflict(`${op.process_name} já está concluída.`);

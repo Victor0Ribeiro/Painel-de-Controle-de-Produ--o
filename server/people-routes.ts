@@ -33,8 +33,18 @@ export function peopleRoutes(db: Db): express.Router {
     const input = v.parse(v.importSchema, req.body);
     res.json(await people.importDashv2(db, Buffer.from(input.file, 'base64'), input.dryRun ?? false));
   });
-  r.put('/people/:id', manage, async (req, res) => { res.json(await people.updatePerson(db, paramId(req), v.parse(v.personSchema, req.body))); });
+  /** Only a master changes a master account (password, e-mail, roles, status). */
+  const protectMaster = async (res: Response, personId: number): Promise<void> => {
+    if (!currentUser(res).master && (await people.getPerson(db, personId)).is_master) {
+      throw new AppError(403, 'Só o usuário mestre altera a conta mestre.');
+    }
+  };
+  r.put('/people/:id', manage, async (req, res) => {
+    await protectMaster(res, paramId(req));
+    res.json(await people.updatePerson(db, paramId(req), v.parse(v.personSchema, req.body)));
+  });
   r.post('/people/:id/secret', manage, async (req, res) => {
+    await protectMaster(res, paramId(req));
     res.json(await people.setProvisionalSecret(db, paramId(req), v.parse(v.provisionalSecretSchema, req.body)));
   });
   /** Who may score or write notes about this person; returns the evaluator's sector scope. */
