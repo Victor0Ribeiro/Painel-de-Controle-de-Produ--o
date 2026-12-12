@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, type ReactElement } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ROLE_LABEL, type Capability, type Role } from '../../server/permissions.ts';
@@ -6,36 +6,41 @@ import { GlobalSearch } from './components/GlobalSearch.tsx';
 import { Icon, type IconName } from './components/icons.tsx';
 import { Avatar, Toaster } from './components/ui.tsx';
 import { AuthGate, useAuth, type Me } from './auth.tsx';
-import Dashboard from './pages/Dashboard.tsx';
-import Evaluations from './pages/Evaluations.tsx';
-import History from './pages/History.tsx';
-import ItemEdit from './pages/ItemEdit.tsx';
-import Items from './pages/Items.tsx';
-import MyStation from './pages/MyStation.tsx';
-import OrderDetail from './pages/OrderDetail.tsx';
-import OrderNew from './pages/OrderNew.tsx';
-import OrderPrint from './pages/OrderPrint.tsx';
-import Orders from './pages/Orders.tsx';
-import Paints from './pages/Paints.tsx';
-import People from './pages/People.tsx';
-import Picking from './pages/Picking.tsx';
-import OrderLabel from './pages/OrderLabel.tsx';
-import Quality from './pages/Quality.tsx';
-import Purchasing from './pages/Purchasing.tsx';
-import Shipping from './pages/Shipping.tsx';
-import Suppliers from './pages/Suppliers.tsx';
-import Replacements from './pages/Replacements.tsx';
-import Report, { ScanQr } from './pages/Report.tsx';
-import Customers from './pages/Customers.tsx';
-import SalesOrderEdit from './pages/SalesOrderEdit.tsx';
-import SalesOrders from './pages/SalesOrders.tsx';
-import Production from './pages/Production.tsx';
-import Registry from './pages/Registry.tsx';
-import Sequences from './pages/Sequences.tsx';
-import Stock from './pages/Stock.tsx';
 import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './theme.ts';
 import { usePersisted } from './usePersisted.ts';
 import './styles.css';
+
+// Each screen is downloaded when first opened: the first load stays small (matters on phones).
+const Dashboard = lazy(() => import('./pages/Dashboard.tsx'));
+const Evaluations = lazy(() => import('./pages/Evaluations.tsx'));
+const History = lazy(() => import('./pages/History.tsx'));
+const ItemEdit = lazy(() => import('./pages/ItemEdit.tsx'));
+const Items = lazy(() => import('./pages/Items.tsx'));
+const MyStation = lazy(() => import('./pages/MyStation.tsx'));
+const OrderDetail = lazy(() => import('./pages/OrderDetail.tsx'));
+const OrderNew = lazy(() => import('./pages/OrderNew.tsx'));
+const OrderPrint = lazy(() => import('./pages/OrderPrint.tsx'));
+const Orders = lazy(() => import('./pages/Orders.tsx'));
+const Paints = lazy(() => import('./pages/Paints.tsx'));
+const People = lazy(() => import('./pages/People.tsx'));
+const Picking = lazy(() => import('./pages/Picking.tsx'));
+const OrderLabel = lazy(() => import('./pages/OrderLabel.tsx'));
+const Quality = lazy(() => import('./pages/Quality.tsx'));
+const Purchasing = lazy(() => import('./pages/Purchasing.tsx'));
+const Shipping = lazy(() => import('./pages/Shipping.tsx'));
+const Suppliers = lazy(() => import('./pages/Suppliers.tsx'));
+const Replacements = lazy(() => import('./pages/Replacements.tsx'));
+const Report = lazy(() => import('./pages/Report.tsx'));
+const ScanQr = lazy(() => import('./pages/Report.tsx').then((m) => ({ default: m.ScanQr })));
+const Customers = lazy(() => import('./pages/Customers.tsx'));
+const SalesOrderEdit = lazy(() => import('./pages/SalesOrderEdit.tsx'));
+const SalesOrders = lazy(() => import('./pages/SalesOrders.tsx'));
+const Production = lazy(() => import('./pages/Production.tsx'));
+const Registry = lazy(() => import('./pages/Registry.tsx'));
+const Sequences = lazy(() => import('./pages/Sequences.tsx'));
+const Stock = lazy(() => import('./pages/Stock.tsx'));
+
+const Loading = () => <p className="empty">Carregando…</p>;
 
 /** Who may open a screen: a capability, or a custom rule (sector leaders on Avaliações). */
 type Access = Capability | ((me: Me) => boolean);
@@ -137,11 +142,13 @@ function Shell() {
 
   if (location.pathname.endsWith('/imprimir')) {
     return (
+      <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/ordens/imprimir" element={<OrderPrint />} />
         <Route path="/ordens/:id/imprimir" element={<OrderPrint />} />
         <Route path="/ordens/:id/etiqueta" element={<OrderLabel />} />
       </Routes>
+      </Suspense>
     );
   }
 
@@ -192,6 +199,7 @@ function Shell() {
           {newOrder && <Link to="/ordens/nova" className="btn btn-primary topbar-cta"><Icon name="plus" size={16} /> <span>Nova OP</span></Link>}
         </header>
         <main className="content">
+          <Suspense fallback={<Loading />}>
           <Routes>
             {screens.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
             {!screens.some((s) => s.to === '/') && <Route path="/" element={home ? <Navigate to={home.to} replace /> : <NoAccess />} />}
@@ -203,6 +211,7 @@ function Shell() {
             {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}
             <Route path="*" element={<p className="empty">Página não encontrada ou sem acesso para o seu perfil.</p>} />
           </Routes>
+          </Suspense>
         </main>
       </div>
 

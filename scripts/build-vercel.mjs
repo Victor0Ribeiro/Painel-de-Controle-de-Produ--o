@@ -21,7 +21,13 @@ await cp('dist', `${OUT}/static`, { recursive: true });
 
 await build({
   entryPoints: ['server/vercel.ts'],
-  outfile: `${FUNC}/index.mjs`,
+  // Code splitting: modules loaded with import() (exceljs, the local PGlite database) go to
+  // separate chunks, so a cold start only loads what the API needs right away.
+  outdir: FUNC,
+  splitting: true,
+  entryNames: 'index',
+  chunkNames: 'chunks/[name]-[hash]',
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   platform: 'node',
   format: 'esm',

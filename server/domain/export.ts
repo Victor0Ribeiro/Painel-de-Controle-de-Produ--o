@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 import type { Db } from '../db.ts';
 import { getOrder, listOrders, type OrderDetail, type OrderFilters } from './orders.ts';
 
@@ -53,9 +53,13 @@ export async function selectOrders(db: Db, selection: { ids?: number[]; filters?
   return orders;
 }
 
+// Loaded on demand: exceljs is big and only needed for spreadsheets, not on every API cold start.
+const loadExcel = async () => (await import('exceljs')).default;
+
 /** Excel workbook with three sheets: orders, operations (routing/assignment) and materials. */
 export async function ordersWorkbook(orders: OrderDetail[]): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
+  const Excel = await loadExcel();
+  const workbook = new Excel.Workbook();
   workbook.creator = 'MRP Bancadas';
   workbook.created = new Date();
 

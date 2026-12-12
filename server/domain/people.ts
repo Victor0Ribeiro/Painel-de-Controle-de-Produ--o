@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import type ExcelJS from 'exceljs';
 import type { Db } from '../db.ts';
 import { isRole, type Role } from '../permissions.ts';
 import { hashSecret, MIN_PASSWORD_LENGTH, PIN_PATTERN } from '../secrets.ts';
@@ -246,6 +246,9 @@ export async function evaluationData(db: Db, sectorId: number | null = null): Pr
   return { skills, sectors, people };
 }
 
+// Loaded on demand: exceljs is big and only needed for spreadsheets, not on every API cold start.
+const loadExcel = async () => (await import('exceljs')).default;
+
 /* ---------- import from the dashv2 spreadsheet (funcionarios.xlsx) ---------- */
 
 export interface ImportResult {
@@ -282,7 +285,8 @@ class DryRun extends Error {
  * With dryRun, everything runs inside a transaction that is rolled back: a faithful preview.
  */
 export async function importDashv2(db: Db, file: Buffer, dryRun: boolean): Promise<ImportResult> {
-  const workbook = new ExcelJS.Workbook();
+  const Excel = await loadExcel();
+  const workbook = new Excel.Workbook();
   try {
     await workbook.xlsx.load(file as unknown as ArrayBuffer);
   } catch {
