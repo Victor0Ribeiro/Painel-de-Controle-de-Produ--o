@@ -1,4 +1,4 @@
-import { lazy, StrictMode, Suspense, useEffect, useState, type ReactElement } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState, type ComponentType, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ROLE_LABEL, type Capability, type Role } from '../../server/permissions.ts';
@@ -10,47 +10,67 @@ import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './t
 import { usePersisted } from './usePersisted.ts';
 import { OfflineReports } from './components/OfflineReports.tsx';
 import { registerServiceWorker } from './pwa.ts';
+// The Inter font is served from this site (no trip to Google before the first paint).
+import '@fontsource-variable/inter';
 import './styles.css';
 
-// Each screen is downloaded when first opened: the first load stays small (matters on phones).
-const Dashboard = lazy(() => import('./pages/Dashboard.tsx'));
-const Evaluations = lazy(() => import('./pages/Evaluations.tsx'));
-const History = lazy(() => import('./pages/History.tsx'));
-const ItemEdit = lazy(() => import('./pages/ItemEdit.tsx'));
-const Items = lazy(() => import('./pages/Items.tsx'));
-const MyStation = lazy(() => import('./pages/MyStation.tsx'));
-const OrderDetail = lazy(() => import('./pages/OrderDetail.tsx'));
-const OrderNew = lazy(() => import('./pages/OrderNew.tsx'));
-const OrderPrint = lazy(() => import('./pages/OrderPrint.tsx'));
-const Orders = lazy(() => import('./pages/Orders.tsx'));
-const Paints = lazy(() => import('./pages/Paints.tsx'));
-const People = lazy(() => import('./pages/People.tsx'));
-const Picking = lazy(() => import('./pages/Picking.tsx'));
-const OrderLabel = lazy(() => import('./pages/OrderLabel.tsx'));
-const Quality = lazy(() => import('./pages/Quality.tsx'));
-const Purchasing = lazy(() => import('./pages/Purchasing.tsx'));
-const Shipping = lazy(() => import('./pages/Shipping.tsx'));
-const Suppliers = lazy(() => import('./pages/Suppliers.tsx'));
-const Replacements = lazy(() => import('./pages/Replacements.tsx'));
-const Report = lazy(() => import('./pages/Report.tsx'));
-const ScanQr = lazy(() => import('./pages/Report.tsx').then((m) => ({ default: m.ScanQr })));
-const Customers = lazy(() => import('./pages/Customers.tsx'));
-const SalesOrderEdit = lazy(() => import('./pages/SalesOrderEdit.tsx'));
-const SalesOrders = lazy(() => import('./pages/SalesOrders.tsx'));
-const Production = lazy(() => import('./pages/Production.tsx'));
-const Registry = lazy(() => import('./pages/Registry.tsx'));
-const Sequences = lazy(() => import('./pages/Sequences.tsx'));
-const Stock = lazy(() => import('./pages/Stock.tsx'));
-const Machines = lazy(() => import('./pages/Machines.tsx'));
-const Maintenance = lazy(() => import('./pages/Maintenance.tsx'));
-const MaintenanceDetail = lazy(() => import('./pages/MaintenanceDetail.tsx'));
-const MaintenanceNew = lazy(() => import('./pages/MaintenanceNew.tsx'));
-const MaintenanceReport = lazy(() => import('./pages/MaintenanceReport.tsx'));
-const MaintenancePlans = lazy(() => import('./pages/MaintenancePlans.tsx'));
-const TvPanel = lazy(() => import('./pages/TvPanel.tsx'));
-const Receiving = lazy(() => import('./pages/Receiving.tsx'));
-const StockAdjustments = lazy(() => import('./pages/StockAdjustments.tsx'));
-const Capacity = lazy(() => import('./pages/Capacity.tsx'));
+/*
+ * Each screen is its own file: the first load stays small (matters on phones). Once a screen's file
+ * is in (opened before or downloaded in the background, see prefetchScreens), it is drawn directly:
+ * going through React.lazy again would hold it behind the loading fallback for ~300 ms.
+ */
+const screenLoaders: Array<() => Promise<unknown>> = [];
+
+function screen(load: () => Promise<{ default: ComponentType }>): ComponentType {
+  let Ready: ComponentType | null = null;
+  const loadOnce = () => load().then((module) => { Ready = module.default; return module; });
+  screenLoaders.push(loadOnce);
+  const Lazy = lazy(loadOnce);
+  return function Screen() {
+    // Chosen once per visit: switching from Lazy to Ready later would remount the screen.
+    const [Direct] = useState(() => Ready);
+    return Direct ? <Direct /> : <Lazy />;
+  };
+}
+
+const Dashboard = screen(() => import('./pages/Dashboard.tsx'));
+const Evaluations = screen(() => import('./pages/Evaluations.tsx'));
+const History = screen(() => import('./pages/History.tsx'));
+const ItemEdit = screen(() => import('./pages/ItemEdit.tsx'));
+const Items = screen(() => import('./pages/Items.tsx'));
+const MyStation = screen(() => import('./pages/MyStation.tsx'));
+const OrderDetail = screen(() => import('./pages/OrderDetail.tsx'));
+const OrderNew = screen(() => import('./pages/OrderNew.tsx'));
+const OrderPrint = screen(() => import('./pages/OrderPrint.tsx'));
+const Orders = screen(() => import('./pages/Orders.tsx'));
+const Paints = screen(() => import('./pages/Paints.tsx'));
+const People = screen(() => import('./pages/People.tsx'));
+const Picking = screen(() => import('./pages/Picking.tsx'));
+const OrderLabel = screen(() => import('./pages/OrderLabel.tsx'));
+const Quality = screen(() => import('./pages/Quality.tsx'));
+const Purchasing = screen(() => import('./pages/Purchasing.tsx'));
+const Shipping = screen(() => import('./pages/Shipping.tsx'));
+const Suppliers = screen(() => import('./pages/Suppliers.tsx'));
+const Replacements = screen(() => import('./pages/Replacements.tsx'));
+const Report = screen(() => import('./pages/Report.tsx'));
+const ScanQr = screen(() => import('./pages/Report.tsx').then((m) => ({ default: m.ScanQr })));
+const Customers = screen(() => import('./pages/Customers.tsx'));
+const SalesOrderEdit = screen(() => import('./pages/SalesOrderEdit.tsx'));
+const SalesOrders = screen(() => import('./pages/SalesOrders.tsx'));
+const Production = screen(() => import('./pages/Production.tsx'));
+const Registry = screen(() => import('./pages/Registry.tsx'));
+const Sequences = screen(() => import('./pages/Sequences.tsx'));
+const Stock = screen(() => import('./pages/Stock.tsx'));
+const Machines = screen(() => import('./pages/Machines.tsx'));
+const Maintenance = screen(() => import('./pages/Maintenance.tsx'));
+const MaintenanceDetail = screen(() => import('./pages/MaintenanceDetail.tsx'));
+const MaintenanceNew = screen(() => import('./pages/MaintenanceNew.tsx'));
+const MaintenanceReport = screen(() => import('./pages/MaintenanceReport.tsx'));
+const MaintenancePlans = screen(() => import('./pages/MaintenancePlans.tsx'));
+const TvPanel = screen(() => import('./pages/TvPanel.tsx'));
+const Receiving = screen(() => import('./pages/Receiving.tsx'));
+const StockAdjustments = screen(() => import('./pages/StockAdjustments.tsx'));
+const Capacity = screen(() => import('./pages/Capacity.tsx'));
 
 const Loading = () => <p className="empty">Carregando…</p>;
 
@@ -149,6 +169,21 @@ function Brand() {
 function roleSummary(me: Me): string {
   if (me.master) return 'Acesso total';
   return me.roles.map((r) => ROLE_LABEL[r as Role] ?? r).join(', ') || 'Sem perfil';
+}
+
+/*
+ * The screens download in the background as soon as the app opens, while the login is checked:
+ * the first screen no longer waits for the login answer to start downloading, and opening a menu
+ * item later needs only its data. Skipped when the phone asks to save data. The service worker
+ * keeps these files, so this happens once per new version of the app.
+ */
+const SCREEN_FILES = import.meta.glob(['./pages/*.tsx', '!./pages/Login.tsx']);
+
+function prefetchScreens(): void {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData) return;
+  // Menu screens through their own loader (so they are drawn directly); the rest are parts of screens.
+  for (const load of [...screenLoaders, ...Object.values(SCREEN_FILES)]) load().catch(() => undefined);
 }
 
 function Shell() {
@@ -287,6 +322,8 @@ function NoAccess() {
 
 applyTheme(readTheme());
 registerServiceWorker();
+// Right after startup, in parallel with the login check.
+window.setTimeout(prefetchScreens, 0);
 const root = document.getElementById('root');
 if (!root) throw new Error('#root não encontrado');
 createRoot(root).render(

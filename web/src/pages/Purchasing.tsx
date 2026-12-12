@@ -30,7 +30,7 @@ export default function Purchasing() {
 function ScanTab({ onCreated }: { onCreated: () => void }) {
   const { can } = useAuth();
   const writable = can('purchases.write');
-  const scans = useLoad(() => api.get<PurchaseScan[]>('/purchasing/scans'), 'purchase-scans');
+  const scans = useLoad(() => api.get<PurchaseScan[]>('/purchasing/scans'), 'purchase-scans', { keep: true });
   const [selected, setSelected] = useState<number | null>(null);
   const scanId = selected ?? scans.data?.[0]?.id ?? null;
   const scan = useLoad(() => (scanId ? api.get<PurchaseScanDetail>(`/purchasing/scans/${scanId}`) : Promise.resolve(null)), `purchase-scan-${scanId ?? 'none'}`);
@@ -151,7 +151,7 @@ function ScanOrderModal({ scan, lines, quantities, onClose, onDone }: {
 /** Manufactured items below their safety stock: a production order (origin OS), not a purchase. */
 function SafetyOrders() {
   const { can } = useAuth();
-  const list = useLoad(() => api.get<Suggestion[]>('/purchasing/suggestions'), 'suggestions');
+  const list = useLoad(() => api.get<Suggestion[]>('/purchasing/suggestions'), 'suggestions', { keep: true });
   const make = (list.data ?? []).filter((s) => s.kind === 'PRODUCAO');
   const safetyOrder = async (s: Suggestion) => {
     if (await attempt(() => api.post('/purchasing/safety-orders', { itemId: s.item_id, quantity: s.suggested }), `OP de estoque de segurança emitida para ${s.code}`)) list.reload();
@@ -180,7 +180,7 @@ function SafetyOrders() {
 
 function OrdersTab() {
   const { can } = useAuth();
-  const list = useLoad(() => api.get<PurchaseOrder[]>('/purchase-orders'), 'purchase-orders');
+  const list = useLoad(() => api.get<PurchaseOrder[]>('/purchase-orders'), 'purchase-orders', { keep: true });
   const [openId, setOpenId] = useState<number | null>(null);
   return (
     <>

@@ -32,8 +32,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const UNAUTHORIZED_EVENT = 'mrp-unauthorized';
 export const MUST_CHANGE_EVENT = 'mrp-must-change';
 
+/** Identical reads in flight share one request (several parts of a screen often ask the same thing). */
+const inFlight = new Map<string, Promise<unknown>>();
+
+function getShared<T>(path: string): Promise<T> {
+  const pending = inFlight.get(path);
+  if (pending) return pending as Promise<T>;
+  const started = request<T>('GET', path).finally(() => inFlight.delete(path));
+  inFlight.set(path, started);
+  return started;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>('GET', path),
+  get: <T>(path: string) => getShared<T>(path),
   post: <T>(path: string, body: unknown = {}) => request<T>('POST', path, body),
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),

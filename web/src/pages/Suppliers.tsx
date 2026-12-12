@@ -10,7 +10,7 @@ const EMPTY: Form = { name: '', document: '', contact: '', phone: '', email: '',
 /** Supplier register used by purchase orders. Compras and PPCP edit. */
 export default function Suppliers() {
   const { can } = useAuth();
-  const list = useLoad(() => api.get<Supplier[]>('/suppliers'), 'suppliers');
+  const list = useLoad(() => api.get<Supplier[]>('/suppliers'), 'suppliers', { keep: true });
   const [form, setForm] = useState<Form | null>(null);
   const writable = can('purchases.write');
   const save = async () => {

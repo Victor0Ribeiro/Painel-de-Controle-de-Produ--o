@@ -14,7 +14,7 @@ const FILTERS: Filter[] = ['TODOS', 'RASCUNHO', 'ENVIADA', 'APROVADA', 'EXPEDIDA
 export default function SalesOrders() {
   const { can } = useAuth();
   const navigate = useNavigate();
-  const orders = useLoad(() => api.get<SalesOrderSummary[]>('/sales-orders'), 'sales-orders');
+  const orders = useLoad(() => api.get<SalesOrderSummary[]>('/sales-orders'), 'sales-orders', { keep: true });
   const [filter, setFilter] = useState<Filter>('TODOS');
   const all = orders.data ?? [];
   const shown = filter === 'TODOS' ? all : all.filter((o) => o.status === filter);

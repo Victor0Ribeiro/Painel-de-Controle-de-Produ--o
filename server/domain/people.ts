@@ -287,15 +287,18 @@ export async function ownEvaluation(db: Db, personId: number): Promise<{ skills:
 
 /** Everything the evaluation dashboard needs; `sectorId` limits it to one sector (leaders). */
 export async function evaluationData(db: Db, sectorId: number | null = null): Promise<{ skills: EvalSkill[]; sectors: EvalSector[]; people: EvalPerson[] }> {
-  const skills = await listSkills(db);
   const filter = sectorId ? [sectorId] : [];
-  const sectors = await all<EvalSector>(db, `SELECT id, name, leader_id FROM mrp.sectors ${sectorId ? 'WHERE id = ?' : ''} ORDER BY name`, ...filter);
-  const rows = await all<{ id: number; name: string; registration: string; sector_id: number | null }>(
-    db,
-    `SELECT id, name, registration, sector_id FROM mrp.operators WHERE active = 1 AND is_master = 0 ${sectorId ? 'AND sector_id = ?' : ''} ORDER BY name`,
-    ...filter,
-  );
-  const scores = await all<{ operator_id: number; skill_id: number; score: number }>(db, 'SELECT operator_id, skill_id, score FROM mrp.skill_scores');
+  // Independent reads: run together (the database adapter caps how many are in flight).
+  const [skills, sectors, rows, scores] = await Promise.all([
+    listSkills(db),
+    all<EvalSector>(db, `SELECT id, name, leader_id FROM mrp.sectors ${sectorId ? 'WHERE id = ?' : ''} ORDER BY name`, ...filter),
+    all<{ id: number; name: string; registration: string; sector_id: number | null }>(
+      db,
+      `SELECT id, name, registration, sector_id FROM mrp.operators WHERE active = 1 AND is_master = 0 ${sectorId ? 'AND sector_id = ?' : ''} ORDER BY name`,
+      ...filter,
+    ),
+    all<{ operator_id: number; skill_id: number; score: number }>(db, 'SELECT operator_id, skill_id, score FROM mrp.skill_scores'),
+  ]);
   const people = rows.map((row) => ({
     ...row,
     scores: Object.fromEntries(scores.filter((s) => s.operator_id === row.id).map((s) => [s.skill_id, s.score])),

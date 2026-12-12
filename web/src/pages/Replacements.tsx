@@ -12,7 +12,7 @@ type Filter = 'PENDENTE' | 'APROVADA' | 'REPROVADA';
 export default function Replacements() {
   const { can } = useAuth();
   const [filter, setFilter] = useState<Filter>('PENDENTE');
-  const list = useLoad(() => api.get<ReplacementRequest[]>(`/replacements?status=${filter}`), `replacements-${filter}`);
+  const list = useLoad(() => api.get<ReplacementRequest[]>(`/replacements?status=${filter}`), `replacements-${filter}`, { keep: true });
   const [deciding, setDeciding] = useState<{ request: ReplacementRequest; action: 'approve' | 'reject' } | null>(null);
   const [note, setNote] = useState('');
 

@@ -13,6 +13,9 @@ const NODE_RUNTIME = 'nodejs22.x';
 // Run the API next to the database (Supabase in AWS us-west-2 = Vercel pdx1): every query is a
 // network round trip, so a far-away region multiplies latency. Override with VERCEL_FUNCTION_REGION.
 const REGION = process.env.VERCEL_FUNCTION_REGION ?? 'pdx1';
+// Built files carry a hash in their name: a new version gets a new name, so the browser may keep
+// them for a year without asking again (Vercel's default makes it re-check every file on each visit).
+const IMMUTABLE = { 'Cache-Control': 'public, max-age=31536000, immutable' };
 
 await rm(OUT, { recursive: true, force: true });
 
@@ -52,6 +55,7 @@ await writeFile(`${OUT}/config.json`, JSON.stringify({
   version: 3,
   routes: [
     { src: '^/(.*)$', headers: SECURITY_HEADERS, continue: true },
+    { src: '^/assets/(.*)$', headers: IMMUTABLE, continue: true },
     { src: '^/api(/.*)?$', dest: '/api' },
     { handle: 'filesystem' },
     { src: '^/(.*)$', dest: '/index.html' },

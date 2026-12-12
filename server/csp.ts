@@ -1,13 +1,13 @@
 /**
  * Security headers shared by the local server (app.ts) and the Vercel CDN (scripts/build-vercel.mjs).
  * Photos and drawings are served from Supabase Storage through signed links, and the browser uploads
- * straight to it, so *.supabase.co is allowed for images and requests. Fonts come from Google Fonts.
+ * straight to it, so *.supabase.co is allowed for images and requests. Fonts are served by the site itself.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https://*.supabase.co",
   "connect-src 'self' https://*.supabase.co",
   "worker-src 'self'",

@@ -13,8 +13,8 @@ const num = (v: string): number => Number(v.replace(',', '.')) || 0;
 export default function Shipping() {
   const { can } = useAuth();
   const [tab, setTab] = useState<Tab>('prontos');
-  const ready = useLoad(() => api.get<ShippableOrder[]>('/shipping/ready'), 'shipping-ready');
-  const history = useLoad(() => api.get<Shipment[]>('/shipping/shipments'), 'shipping-history');
+  const ready = useLoad(() => api.get<ShippableOrder[]>('/shipping/ready'), 'shipping-ready', { keep: true });
+  const history = useLoad(() => api.get<Shipment[]>('/shipping/shipments'), 'shipping-history', { keep: true });
   const [shipping, setShipping] = useState<ShippableOrder | null>(null);
 
   return (

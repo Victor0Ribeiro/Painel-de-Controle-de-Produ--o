@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { QueueEntry } from '../../../server/domain/queue.ts';
 import { api } from '../api.ts';
@@ -6,7 +6,7 @@ import { Icon, processIcon } from '../components/icons.tsx';
 import { ReportDialog, type ReportTarget } from '../components/ReportDialog.tsx';
 import { StationStop } from '../components/StationStop.tsx';
 import { useAuth } from '../auth.tsx';
-import { attempt, Avatar, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, useLoad } from '../components/ui.tsx';
+import { attempt, Avatar, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, useLoad, usePolling } from '../components/ui.tsx';
 import { SHIFT_LABEL, fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
 import { useResources } from '../resources.tsx';
 import { blockReason, MachineDownNotice } from './Production.tsx';
@@ -19,13 +19,10 @@ export default function MyStation() {
   const { me } = useAuth();
   // The queue shown is always the logged-in person's: badge = operator.
   const operatorId = me.id;
-  const queue = useLoad<QueueEntry[]>(() => (operatorId ? api.get<QueueEntry[]>(`/queues/${operatorId}`) : Promise.resolve([])), `me-${operatorId ?? ''}`);
+  const queue = useLoad<QueueEntry[]>(() => (operatorId ? api.get<QueueEntry[]>(`/queues/${operatorId}`) : Promise.resolve([])), `me-${operatorId ?? ''}`, { keep: true });
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
 
-  useEffect(() => {
-    const timer = setInterval(queue.reload, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [queue.reload]);
+  usePolling(queue.reload, REFRESH_MS);
 
   const operator = res.operators.find((o) => o.id === operatorId);
   const entries = queue.data ?? [];

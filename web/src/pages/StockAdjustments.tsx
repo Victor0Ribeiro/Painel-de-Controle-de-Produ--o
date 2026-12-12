@@ -25,7 +25,7 @@ export default function StockAdjustments() {
   const [params, setParams] = useSearchParams();
   const preset = Number(params.get('item')) || null;
   const [filter, setFilter] = useState<Filter>('PENDENTE');
-  const list = useLoad(() => api.get<StockAdjustment[]>(`/stock-adjustments${filter === 'TODOS' ? '' : `?status=${filter}`}`), `adj-${filter}`);
+  const list = useLoad(() => api.get<StockAdjustment[]>(`/stock-adjustments${filter === 'TODOS' ? '' : `?status=${filter}`}`), `adj-${filter}`, { keep: true });
   const [creating, setCreating] = useState(preset !== null);
   const [deciding, setDeciding] = useState<StockAdjustment | null>(null);
   const close = () => { setCreating(false); if (preset) setParams({}, { replace: true }); };

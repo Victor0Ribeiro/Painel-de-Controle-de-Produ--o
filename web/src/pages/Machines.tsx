@@ -32,7 +32,7 @@ const ticketLink = (machineId: number): string => `${window.location.origin}/man
 export default function Machines() {
   const { can } = useAuth();
   const editable = can('maintenance.machines');
-  const list = useLoad(() => api.get<Machine[]>('/machines'), 'machines');
+  const list = useLoad(() => api.get<Machine[]>('/machines'), 'machines', { keep: true });
   const [editing, setEditing] = useState<Machine | 'new' | null>(null);
   const [viewing, setViewing] = useState<Machine | null>(null);
   const [q, setQ] = useState('');

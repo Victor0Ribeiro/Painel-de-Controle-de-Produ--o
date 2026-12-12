@@ -175,17 +175,22 @@ export function getRouting(db: Db, itemId: number): Promise<RoutingStep[]> {
 
 export async function getItem(db: Db, id: number): Promise<ItemDetail> {
   const item = await getItemRow(db, id);
-  const usedIn = await all<ItemDetail['used_in'][number]>(
-    db,
-    `SELECT i.id, i.code, i.description, b.qty_per_unit
-     FROM mrp.bom_lines b JOIN mrp.items i ON i.id = b.parent_item_id
-     WHERE b.component_item_id = ? ORDER BY i.code`,
-    id,
-  );
-  const paint = item.paint_id === null ? undefined
-    : await one<{ code: string; description: string }>(db, 'SELECT code, description FROM mrp.paints WHERE id = ?', item.paint_id);
+  // Independent reads: run together (the database adapter caps how many are in flight).
+  const [usedIn, paint, bom, routing] = await Promise.all([
+    all<ItemDetail['used_in'][number]>(
+      db,
+      `SELECT i.id, i.code, i.description, b.qty_per_unit
+       FROM mrp.bom_lines b JOIN mrp.items i ON i.id = b.parent_item_id
+       WHERE b.component_item_id = ? ORDER BY i.code`,
+      id,
+    ),
+    item.paint_id === null ? undefined
+      : one<{ code: string; description: string }>(db, 'SELECT code, description FROM mrp.paints WHERE id = ?', item.paint_id),
+    getBom(db, id),
+    getRouting(db, id),
+  ]);
   return {
-    ...item, bom: await getBom(db, id), routing: await getRouting(db, id), used_in: usedIn,
+    ...item, bom, routing, used_in: usedIn,
     paint_code: paint?.code ?? null, paint_description: paint?.description ?? null,
   };
 }

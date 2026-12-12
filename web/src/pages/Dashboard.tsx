@@ -1,9 +1,8 @@
-import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import type { Dashboard as DashboardData } from '../../../server/domain/reports.ts';
 import { api } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
-import { ActionTile, Empty, ErrorBox, Kpi, PageHeader, StatusBadge, useLoad } from '../components/ui.tsx';
+import { ActionTile, Empty, ErrorBox, Kpi, PageHeader, StatusBadge, useLoad, usePolling } from '../components/ui.tsx';
 import { fmtDate, fmtDateTime } from '../format.ts';
 
 const REFRESH_MS = 30_000;
@@ -14,11 +13,8 @@ const greeting = (): string => {
 };
 
 export default function Dashboard() {
-  const { data, error, reload } = useLoad(() => api.get<DashboardData>('/reports/dashboard'), 'dash');
-  useEffect(() => {
-    const timer = setInterval(reload, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [reload]);
+  const { data, error, reload } = useLoad(() => api.get<DashboardData>('/reports/dashboard'), 'dash', { keep: true });
+  usePolling(reload, REFRESH_MS);
 
   const s = data?.orders_by_status ?? {};
   const load = (data?.load_by_process ?? []).filter((p) => p.pending + p.in_progress > 0);

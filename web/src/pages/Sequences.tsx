@@ -13,7 +13,7 @@ export default function Sequences() {
   const res = useResources();
   const selected = params.get('pessoa') ?? '';
   const [search, setSearch] = useState('');
-  const summary = useLoad(() => api.get<QueueSummary[]>('/queues'), 'queues');
+  const summary = useLoad(() => api.get<QueueSummary[]>('/queues'), 'queues', { keep: true });
   const queue = useLoad<QueueEntry[]>(() => (selected ? api.get<QueueEntry[]>(`/queues/${selected}`) : Promise.resolve([])), `q-${selected}`);
   const results = useLoad<QueueEntry[]>(
     () => (search.trim() ? api.get<QueueEntry[]>(`/queues/search${qs({ q: search.trim() })}`) : Promise.resolve([])),

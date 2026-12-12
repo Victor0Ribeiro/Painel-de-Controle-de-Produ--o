@@ -11,7 +11,7 @@ const EMPTY_FORM: CustomerForm = { name: '', document: '', city: '', active: tru
 /** Customer register used by the sales orders. Comercial and PPCP edit. */
 export default function Customers() {
   const { can } = useAuth();
-  const customers = useLoad(() => api.get<Customer[]>('/customers'), 'customers');
+  const customers = useLoad(() => api.get<Customer[]>('/customers'), 'customers', { keep: true });
   const [form, setForm] = useState<CustomerForm | null>(null);
   const [filter, setFilter] = useState('');
   const writable = can('sales.write');

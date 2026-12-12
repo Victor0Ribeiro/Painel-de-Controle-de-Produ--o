@@ -25,8 +25,8 @@ export default function Orders() {
   const showChildren = params.get('children') !== '0';
 
   const query = qs({ q: params.get('q'), status, from, to, dateField, topLevelOnly: showChildren ? undefined : '1' });
-  const { data, error, loading } = useLoad(() => api.get<OrderRow[]>(`/orders${query}`), query);
-  const counts = useLoad(() => api.get<Dashboard>('/reports/dashboard'), 'counts').data?.orders_by_status ?? {};
+  const { data, error, loading } = useLoad(() => api.get<OrderRow[]>(`/orders${query}`), query, { keep: true });
+  const counts = useLoad(() => api.get<Dashboard>('/reports/dashboard'), 'counts', { keep: true }).data?.orders_by_status ?? {};
   const rows = (data ?? []).filter((o) => !onlyLate || isLate(o.due_date, o.status));
   useEffect(() => setSelected([]), [query, onlyLate]);
 

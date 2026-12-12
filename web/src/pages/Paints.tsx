@@ -9,7 +9,7 @@ interface PaintForm { id?: number; code: string; description: string; active: bo
 /** Paint register: the painted items pick their paint from here. PPCP and Engenharia edit. */
 export default function Paints() {
   const { can } = useAuth();
-  const paints = useLoad(() => api.get<Paint[]>('/paints'), 'paints');
+  const paints = useLoad(() => api.get<Paint[]>('/paints'), 'paints', { keep: true });
   const [form, setForm] = useState<PaintForm | null>(null);
   const writable = can('paints.write');
 

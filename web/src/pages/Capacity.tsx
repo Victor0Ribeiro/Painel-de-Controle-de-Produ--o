@@ -19,7 +19,7 @@ const OVERLOAD_DAYS = 5;
 export default function Capacity() {
   const { can } = useAuth();
   const editable = can('resources.write');
-  const load = useLoad(() => api.get<WorkstationLoad[]>('/capacity'), 'capacity');
+  const load = useLoad(() => api.get<WorkstationLoad[]>('/capacity'), 'capacity', { keep: true });
   const [open, setOpen] = useState<string | null>(null);
   const rows = load.data ?? [];
   const max = Math.max(OVERLOAD_DAYS, ...rows.map((r) => r.days));

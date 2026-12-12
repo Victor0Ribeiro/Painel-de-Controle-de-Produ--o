@@ -15,7 +15,7 @@ export default function Items() {
   const [type, setType] = useState('');
   const [creating, setCreating] = useState(false);
   const key = qs({ q: q.trim(), type });
-  const { data, error, loading } = useLoad(() => api.get<ItemSummary[]>(`/items${key}`), key);
+  const { data, error, loading } = useLoad(() => api.get<ItemSummary[]>(`/items${key}`), key, { keep: true });
 
   return (
     <>

@@ -115,7 +115,7 @@ export default function Quality() {
   const [to, setTo] = useState(today());
   const [group, setGroup] = useState<Group>('by_process');
   const { can } = useAuth();
-  const report = useLoad(() => api.get<QualityReport>(`/quality?from=${from}&to=${to}`), `quality-${from}-${to}`);
+  const report = useLoad(() => api.get<QualityReport>(`/quality?from=${from}&to=${to}`), `quality-${from}-${to}`, { keep: true });
   const t = report.data?.totals;
   const rows: QualityRow[] = report.data?.[group] ?? [];
 

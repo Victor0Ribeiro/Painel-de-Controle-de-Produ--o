@@ -267,6 +267,8 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
 
   const { staticDir } = options;
   if (staticDir && existsSync(staticDir)) {
+    // Built files carry a hash in their name: the browser keeps them without asking again.
+    app.use('/assets', express.static(join(staticDir, 'assets'), { immutable: true, maxAge: '365d' }));
     app.use(express.static(staticDir));
     app.get(/^(?!\/api).*/, (_req, res) => { res.sendFile(join(staticDir, 'index.html')); });
   }

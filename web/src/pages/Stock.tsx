@@ -29,7 +29,7 @@ export default function Stock() {
   const type = params.get('type') ?? '';
   const tab = (params.get('situacao') ?? 'TODOS') as TabValue;
   const key = qs({ q: params.get('q'), type });
-  const { data, error, loading } = useLoad(() => api.get<StockRow[]>(`/stock${key}`), key);
+  const { data, error, loading } = useLoad(() => api.get<StockRow[]>(`/stock${key}`), key, { keep: true });
 
   const set = (patch: Record<string, string>) => {
     const next = new URLSearchParams(params);

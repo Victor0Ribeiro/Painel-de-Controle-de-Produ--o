@@ -18,7 +18,7 @@ export default function Receiving() {
   const { can } = useAuth();
   const writable = can('receiving.write');
   const [filter, setFilter] = useState<Filter>('AGUARDANDO_CONFERENCIA');
-  const list = useLoad(() => api.get<Receipt[]>(`/receipts${filter === 'TODAS' ? '' : `?status=${filter}`}`), `receipts-${filter}`);
+  const list = useLoad(() => api.get<Receipt[]>(`/receipts${filter === 'TODAS' ? '' : `?status=${filter}`}`), `receipts-${filter}`, { keep: true });
   const [openId, setOpenId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   return (

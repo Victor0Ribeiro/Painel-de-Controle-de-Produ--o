@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { BoardTicket } from '../../../server/domain/reports.ts';
 import { api } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
 import { ReportDialog, type ReportTarget } from '../components/ReportDialog.tsx';
-import { attempt, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, Tabs, useLoad } from '../components/ui.tsx';
+import { attempt, Empty, ErrorBox, PageHeader, PriorityBadge, StatusBadge, Tabs, useLoad, usePolling } from '../components/ui.tsx';
 import { fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
 import { useResources } from '../resources.tsx';
 import { usePersisted } from '../usePersisted.ts';
@@ -21,15 +21,12 @@ export function blockReason(t: { waiting_for: string | null; materials_pending: 
 
 export default function Production() {
   const res = useResources();
-  const board = useLoad(() => api.get<BoardTicket[]>('/reports/board'), 'board');
+  const board = useLoad(() => api.get<BoardTicket[]>('/reports/board'), 'board', { keep: true });
   const [processFilter, setProcessFilter] = usePersisted<string>('mrp.board.process', '');
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const [showBlocked, setShowBlocked] = usePersisted<boolean>('mrp.board.blocked', false);
 
-  useEffect(() => {
-    const timer = setInterval(board.reload, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [board.reload]);
+  usePolling(board.reload, REFRESH_MS);
 
   const production = (board.data ?? []).filter((t) => t.process_code !== 'SEPARACAO');
   const blockedCount = production.filter((t) => t.status === 'PENDENTE' && blockReason(t)).length;

@@ -182,7 +182,7 @@ export async function qualityReport(db: Db, from: string, to: string): Promise<Q
        WHERE ${range} GROUP BY 1, 2 ORDER BY 2`,
       from, end,
     )).map((row) => ({ key: String(row.key), label: row.label, ...withRates(row) }));
-  const [total] = await all<{ good: number; rework: number; scrap: number }>(db, `SELECT ${sums} FROM mrp.operation_reports r WHERE ${range}`, from, end);
+  const totals = async () => (await all<{ good: number; rework: number; scrap: number }>(db, `SELECT ${sums} FROM mrp.operation_reports r WHERE ${range}`, from, end))[0];
   const byReason = async (column: 'scrap_reason_id' | 'rework_reason_id', quantity: string, extra: string) => pareto(await all<{ key: string; label: string; quantity: number }>(
     db,
     `SELECT COALESCE(CAST(d.id AS text), '-') AS key, COALESCE(d.name, 'Sem motivo') AS label, SUM(${quantity}) AS quantity
@@ -190,13 +190,22 @@ export async function qualityReport(db: Db, from: string, to: string): Promise<Q
      WHERE ${range} ${extra} GROUP BY 1, 2`,
     from, end,
   ));
+  // Independent reads: run together (the database adapter caps how many are in flight).
+  const [total, byProcess, byPerson, byItem, scrapReasons, reworkReasons] = await Promise.all([
+    totals(),
+    grouped('p.code', 'p.name', 'JOIN mrp.order_operations op ON op.id = r.operation_id JOIN mrp.processes p ON p.id = op.process_id'),
+    grouped("COALESCE(CAST(r.operator_id AS text), '-')", "COALESCE(opr.name, 'Sem pessoa')", 'LEFT JOIN mrp.operators opr ON opr.id = r.operator_id'),
+    grouped('i.code', "i.code || ' ' || i.description", 'JOIN mrp.production_orders o ON o.id = r.order_id JOIN mrp.items i ON i.id = o.item_id'),
+    byReason('scrap_reason_id', 'r.scrap', 'AND r.scrap > 0'),
+    // Rework is counted when the piece is sent to rework (production reports), not again at its result.
+    byReason('rework_reason_id', 'r.rework', "AND r.kind = 'PRODUCAO' AND r.rework > 0"),
+  ]);
   return {
     totals: withRates(total ?? { good: 0, rework: 0, scrap: 0 }),
-    by_process: await grouped('p.code', 'p.name', 'JOIN mrp.order_operations op ON op.id = r.operation_id JOIN mrp.processes p ON p.id = op.process_id'),
-    by_person: await grouped("COALESCE(CAST(r.operator_id AS text), '-')", "COALESCE(opr.name, 'Sem pessoa')", 'LEFT JOIN mrp.operators opr ON opr.id = r.operator_id'),
-    by_item: await grouped('i.code', "i.code || ' ' || i.description", 'JOIN mrp.production_orders o ON o.id = r.order_id JOIN mrp.items i ON i.id = o.item_id'),
-    scrap_reasons: await byReason('scrap_reason_id', 'r.scrap', 'AND r.scrap > 0'),
-    // Rework is counted when the piece is sent to rework (production reports), not again at its result.
-    rework_reasons: await byReason('rework_reason_id', 'r.rework', "AND r.kind = 'PRODUCAO' AND r.rework > 0"),
+    by_process: byProcess,
+    by_person: byPerson,
+    by_item: byItem,
+    scrap_reasons: scrapReasons,
+    rework_reasons: reworkReasons,
   };
 }

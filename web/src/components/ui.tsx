@@ -16,27 +16,83 @@ export interface Loaded<T> {
   setData: (value: T) => void;
 }
 
-/** Loads data on mount and whenever `key` changes; keeps previous data while reloading. */
-export function useLoad<T>(loader: () => Promise<T>, key: string): Loaded<T> {
-  const [data, setData] = useState<T>();
+/*
+ * Last answer of screens that opt in with `{ keep: true }`: reopening the screen shows it at once
+ * while the fresh one loads (each request to the server takes ~0.3 s from the factory). Only for
+ * read-only lists; forms load fresh so nobody edits stale values. Cleared on login and logout.
+ */
+const KEPT_MAX = 60;
+const kept = new Map<string, unknown>();
+
+export function clearKept(): void {
+  kept.clear();
+}
+
+function keep(slot: string, value: unknown): void {
+  kept.delete(slot);
+  kept.set(slot, value);
+  if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value as string);
+}
+
+/**
+ * Loads data on mount and whenever `key` changes; keeps previous data while reloading.
+ * `keep`: show the last answer of this same loader and key right away, then refresh it.
+ */
+export function useLoad<T>(loader: () => Promise<T>, key: string, options: { keep?: boolean } = {}): Loaded<T> {
+  // The loader's code tells screens apart (two screens may use the same key).
+  const slot = options.keep ? `${loader.toString()}|${key}` : null;
+  const [data, setDataState] = useState<T | undefined>(() => (slot ? (kept.get(slot) as T | undefined) : undefined));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
+  const slotRef = useRef(slot);
+  slotRef.current = slot;
 
   useEffect(() => {
     let active = true;
+    const current = slotRef.current;
+    if (current && kept.has(current)) setDataState(kept.get(current) as T);
     setLoading(true);
     loaderRef.current()
-      .then((value) => { if (active) { setData(value); setError(null); } })
+      .then((value) => {
+        if (current) keep(current, value);
+        if (active) { setDataState(value); setError(null); }
+      })
       .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : String(err)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [key, tick]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
+  const setData = useCallback((value: T) => {
+    if (slotRef.current) keep(slotRef.current, value);
+    setDataState(value);
+  }, []);
   return { data, error, loading, reload, setData };
+}
+
+/**
+ * Calls `refresh` every `ms` while the screen is visible. A hidden tab or a locked phone asks
+ * nothing from the server; coming back refreshes at once.
+ */
+export function usePolling(refresh: () => void, ms: number): void {
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    let timer: number | undefined;
+    const start = () => { if (timer === undefined) timer = window.setInterval(() => refreshRef.current(), ms); };
+    const stop = () => { window.clearInterval(timer); timer = undefined; };
+    const onVisibility = () => {
+      if (document.hidden) { stop(); return; }
+      refreshRef.current();
+      start();
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { stop(); document.removeEventListener('visibilitychange', onVisibility); };
+  }, [ms]);
 }
 
 /* ---------- toasts ---------- */

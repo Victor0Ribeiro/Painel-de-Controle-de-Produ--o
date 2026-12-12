@@ -37,7 +37,7 @@ const counts = (rows: CountRow[]) => rows.map((r) => ({ key: r.key, value: r.cou
 export default function MaintenanceReport() {
   const [from, setFrom] = useState(daysFromToday(-30));
   const [to, setTo] = useState(today());
-  const report = useLoad(() => api.get<FullReport>(`/maintenance/report?from=${from}&to=${to}`), `maintenance-report-${from}-${to}`);
+  const report = useLoad(() => api.get<FullReport>(`/maintenance/report?from=${from}&to=${to}`), `maintenance-report-${from}-${to}`, { keep: true });
   const r = report.data;
 
   return (

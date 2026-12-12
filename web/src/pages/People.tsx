@@ -36,7 +36,7 @@ const toForm = (p: Person): PersonForm => ({
 /** Collaborators (operator = badge = login), their roles, sectors, skills, and the dashv2 import. PPCP, RH and TI. */
 export default function People() {
   const [tab, setTab] = useState<Tab>('people');
-  const people = useLoad(() => api.get<Person[]>('/people'), 'people');
+  const people = useLoad(() => api.get<Person[]>('/people'), 'people', { keep: true });
   const sectors = useLoad(() => api.get<Sector[]>('/sectors'), 'sectors');
   const reload = () => { people.reload(); sectors.reload(); };
 

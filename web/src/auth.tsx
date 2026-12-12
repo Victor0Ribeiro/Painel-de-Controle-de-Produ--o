@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Capability } from '../../server/permissions.ts';
 import { api, MUST_CHANGE_EVENT, UNAUTHORIZED_EVENT } from './api.ts';
-import { Field, Modal } from './components/ui.tsx';
+import { clearKept, Field, Modal } from './components/ui.tsx';
 import Login from './pages/Login.tsx';
 
 /** Logged-in collaborator, as returned by /api/auth/me. */
@@ -33,19 +33,34 @@ export function useAuth(): AuthValue {
   return value;
 }
 
+/** The answer boot.js started before the app loaded (used once: later checks go to the server). */
+function takeEarlyMe(): Promise<Me | null | undefined> {
+  const holder = window as Window & { __mrpMe?: Promise<Me | null | undefined> };
+  const early = holder.__mrpMe;
+  holder.__mrpMe = undefined;
+  return early ?? Promise.resolve(undefined);
+}
+
 /** Shows the login screen until there is a valid session; then renders the app. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [askChange, setAskChange] = useState(false);
 
+  // Screens kept in memory belong to whoever was logged in: another person starts clean.
   const login = useCallback((user: Me) => {
+    clearKept();
     setMe(user);
     setAskChange(user.mustChange);
   }, []);
 
   useEffect(() => {
-    api.get<Me>('/auth/me').then(login).catch(() => setMe(null));
-    const onUnauthorized = () => setMe(null);
+    // web/public/boot.js already asked while the app was downloading; ask again only if it could not tell.
+    const early = takeEarlyMe();
+    early
+      .then((user) => (user === undefined ? api.get<Me>('/auth/me') : user))
+      .then((user) => (user ? login(user) : setMe(null)))
+      .catch(() => setMe(null));
+    const onUnauthorized = () => { clearKept(); setMe(null); };
     const onMustChange = () => { api.get<Me>('/auth/me').then(login).catch(() => setMe(null)); };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     window.addEventListener(MUST_CHANGE_EVENT, onMustChange);
@@ -57,6 +72,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post('/auth/logout').catch(() => undefined);
+    clearKept();
     setMe(null);
   }, []);
 

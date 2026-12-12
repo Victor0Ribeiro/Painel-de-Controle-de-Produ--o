@@ -21,7 +21,7 @@ export default function Maintenance() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<MaintenanceStatus | null>(null);
   const query = view === 'meus' ? { status: 'todos', mine: '1', q } : { status: view === 'abertos' && status ? status : view, q };
-  const list = useLoad(() => api.get<MaintenanceSummary[]>(`/maintenance${qs(query)}`), `maintenance-${JSON.stringify(query)}`);
+  const list = useLoad(() => api.get<MaintenanceSummary[]>(`/maintenance${qs(query)}`), `maintenance-${JSON.stringify(query)}`, { keep: true });
   const rows = list.data ?? [];
   const counts = (view === 'abertos' && !status ? rows : []).reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.status]: (acc[r.status] ?? 0) + 1 }), {});
   const stopped = rows.filter((r) => r.machine_stopped && r.status !== 'ENCERRADO' && r.status !== 'CANCELADO').length;

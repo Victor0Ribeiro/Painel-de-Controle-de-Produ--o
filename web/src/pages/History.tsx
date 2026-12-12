@@ -19,7 +19,7 @@ export default function History() {
     q: params.get('q') ?? '',
   };
   const key = qs(filters);
-  const { data, error, loading } = useLoad(() => api.get<HistoryRow[]>(`/reports/history${key}`), key);
+  const { data, error, loading } = useLoad(() => api.get<HistoryRow[]>(`/reports/history${key}`), key, { keep: true });
 
   const set = (patch: Partial<typeof filters>) => {
     const next = { ...filters, ...patch };

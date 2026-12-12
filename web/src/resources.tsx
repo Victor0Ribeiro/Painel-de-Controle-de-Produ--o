@@ -20,7 +20,7 @@ export function useResources(): Resources & { error: string | null; reload: () =
       api.get<Operator[]>('/operators'),
     ]);
     return { processes, workstations, operators };
-  }, 'resources');
+  }, 'resources', { keep: true });
   return { ...(data ?? EMPTY), error, reload };
 }
 
