@@ -23,7 +23,8 @@ beforeAll(async () => {
   pg = await PGlite.create();
   server = new PGLiteSocketServer({ db: pg, port: PORT, host: '127.0.0.1' });
   await server.start();
-  db = createPostgresDb(`postgres://postgres:postgres@127.0.0.1:${PORT}/postgres`);
+  // The PGlite socket server takes one connection at a time.
+  db = createPostgresDb(`postgres://postgres:postgres@127.0.0.1:${PORT}/postgres`, { maxConnections: 1 });
   await runMigrations(db);
   await seedIfEmpty(db);
 });

@@ -3,7 +3,6 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import type { Db } from './db.ts';
 import { runAs, type Actor } from './context.ts';
 import { AppError, nowStamp, one, run } from './domain/common.ts';
-import { sectorLedBy } from './domain/people.ts';
 import { can, capabilitiesOf, type Capability, type Principal } from './permissions.ts';
 import { hashSecret, MIN_PASSWORD_LENGTH, PIN_PATTERN, verifySecret } from './secrets.ts';
 import * as v from './validation.ts';
@@ -104,12 +103,19 @@ const CREDENTIAL_SELECT = 'SELECT id, name, registration, active, is_master, mus
 
 /** Roles and status are read from the database on every request, so removing access is immediate. */
 async function loadUser(db: Db, id: number, method: LoginMethod): Promise<SessionUser | null> {
-  const row = await one<CredentialRow>(db, `${CREDENTIAL_SELECT} WHERE id = ?`, id);
+  // One round trip: this runs before every API request.
+  const row = await one<{ id: number; name: string; registration: string; active: number; is_master: number; must_change_secret: number; roles: string | null; led_sector_id: number | null }>(
+    db,
+    `SELECT o.id, o.name, o.registration, o.active, o.is_master, o.must_change_secret,
+            (SELECT string_agg(r.role, ',' ORDER BY r.role) FROM mrp.operator_roles r WHERE r.operator_id = o.id) AS roles,
+            (SELECT s.id FROM mrp.sectors s WHERE s.leader_id = o.id ORDER BY s.id LIMIT 1) AS led_sector_id
+     FROM mrp.operators o WHERE o.id = ?`,
+    id,
+  );
   if (!row || !row.active) return null;
-  const roles = (await db.query<{ role: string }>('SELECT role FROM mrp.operator_roles WHERE operator_id = ? ORDER BY role', [id])).map((r) => r.role);
   return {
-    id: row.id, name: row.name, registration: row.registration, roles, master: row.is_master === 1,
-    method, mustChange: row.must_change_secret === 1, ledSectorId: await sectorLedBy(db, id),
+    id: row.id, name: row.name, registration: row.registration, roles: row.roles ? row.roles.split(',') : [], master: row.is_master === 1,
+    method, mustChange: row.must_change_secret === 1, ledSectorId: row.led_sector_id,
   };
 }
 

@@ -234,6 +234,13 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api/people/import', express.json({ limit: IMPORT_BODY_LIMIT }));
   app.use(express.json({ limit: '1mb' }));
 
+  // Health check (no login): reports the database round trip, used to watch latency in production.
+  app.get('/api/health', async (_req, res) => {
+    const started = performance.now();
+    await db.query('SELECT 1');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, db_ms: Math.round(performance.now() - started), region: process.env.VERCEL_REGION ?? null });
+  });
   app.use('/api/auth', authRoutes(db, secret, options.limiter));
   app.use('/api', requireAuth(db, secret));
   app.use('/api/items', itemRoutes(db, storage));

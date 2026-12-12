@@ -9,6 +9,9 @@ import { build } from 'esbuild';
 const OUT = '.vercel/output';
 const FUNC = `${OUT}/functions/api.func`;
 const NODE_RUNTIME = 'nodejs22.x';
+// Run the API next to the database (Supabase in AWS us-west-2 = Vercel pdx1): every query is a
+// network round trip, so a far-away region multiplies latency. Override with VERCEL_FUNCTION_REGION.
+const REGION = process.env.VERCEL_FUNCTION_REGION ?? 'pdx1';
 
 await rm(OUT, { recursive: true, force: true });
 
@@ -35,6 +38,7 @@ await writeFile(`${FUNC}/.vc-config.json`, JSON.stringify({
   launcherType: 'Nodejs',
   shouldAddHelpers: false,
   maxDuration: 30,
+  regions: [REGION],
 }, null, 2));
 
 await writeFile(`${OUT}/config.json`, JSON.stringify({

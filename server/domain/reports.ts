@@ -172,18 +172,17 @@ export interface Dashboard {
 
 export async function dashboard(db: Db): Promise<Dashboard> {
   const today = todayStamp();
-  const statusRows = await all<{ status: string; n: number }>(db, 'SELECT status, COUNT(*) AS n FROM mrp.production_orders GROUP BY status');
-  return {
-    today,
-    orders_by_status: Object.fromEntries(statusRows.map((row) => [row.status, row.n])),
-    late_orders: await all(
+  // Independent reads run in parallel: each one is a round trip to the database.
+  const [statusRows, late_orders, load_by_process, active_operations, finishedToday, pickingPending, recent_events] = await Promise.all([
+    all<{ status: string; n: number }>(db, 'SELECT status, COUNT(*) AS n FROM mrp.production_orders GROUP BY status'),
+    all<Dashboard["late_orders"][number]>(
       db,
       `SELECT o.id, o.number, i.code AS item_code, i.description AS item_description, o.due_date, o.status
        FROM mrp.production_orders o JOIN mrp.items i ON i.id = o.item_id
        WHERE o.due_date < ? AND o.status NOT IN ('CONCLUIDA','CANCELADA') ORDER BY o.due_date LIMIT 20`,
       today,
     ),
-    load_by_process: await all(
+    all<Dashboard["load_by_process"][number]>(
       db,
       `SELECT p.id AS process_id, p.code AS process_code, p.name AS process_name,
               COALESCE(SUM(CASE WHEN op.status = 'PENDENTE' THEN 1 ELSE 0 END), 0) AS pending,
@@ -193,7 +192,7 @@ export async function dashboard(db: Db): Promise<Dashboard> {
          AND op.order_id IN (SELECT id FROM mrp.production_orders WHERE status NOT IN ('CONCLUIDA','CANCELADA'))
        GROUP BY p.id ORDER BY p.sort_order`,
     ),
-    active_operations: await all(
+    all<Dashboard["active_operations"][number]>(
       db,
       `SELECT o.id AS order_id, o.number AS order_number, i.code AS item_code, p.name AS process_name,
               w.name AS workstation_name, ${OPERATORS_OF_OP} AS operators, op.started_at
@@ -201,14 +200,20 @@ export async function dashboard(db: Db): Promise<Dashboard> {
        JOIN mrp.processes p ON p.id = op.process_id LEFT JOIN mrp.workstations w ON w.id = op.workstation_id
        WHERE op.status = 'EM_ANDAMENTO' AND o.status NOT IN ('CANCELADA') ORDER BY op.started_at`,
     ),
-    finished_today: (await one<{ n: number }>(
-      db, 'SELECT COUNT(*) AS n FROM mrp.order_operations WHERE substr(finished_at, 1, 10) = ?', today,
-    ))?.n ?? 0,
-    picking_pending: (await one<{ n: number }>(
+    one<{ n: number }>(db, 'SELECT COUNT(*) AS n FROM mrp.order_operations WHERE substr(finished_at, 1, 10) = ?', today),
+    one<{ n: number }>(
       db,
       `SELECT COUNT(DISTINCT m.order_id) AS n FROM mrp.order_materials m JOIN mrp.production_orders o ON o.id = m.order_id
        WHERE m.qty_picked < m.qty_required AND o.status IN ('ABERTA','EM_SEPARACAO','EM_PRODUCAO')`,
-    ))?.n ?? 0,
-    recent_events: await listEvents(db, { limit: 15 }),
+    ),
+    listEvents(db, { limit: 15 }),
+  ]);
+  return {
+    today,
+    orders_by_status: Object.fromEntries(statusRows.map((row) => [row.status, row.n])),
+    late_orders, load_by_process, active_operations,
+    finished_today: finishedToday?.n ?? 0,
+    picking_pending: pickingPending?.n ?? 0,
+    recent_events,
   };
 }

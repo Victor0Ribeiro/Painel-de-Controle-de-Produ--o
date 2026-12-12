@@ -407,62 +407,83 @@ export async function getOrderRow(db: Db, id: number): Promise<OrderRow> {
   return row;
 }
 
-async function getOperations(db: Db, orderId: number): Promise<OrderOperation[]> {
-  const order = await one<{ quantity: number }>(db, 'SELECT quantity FROM mrp.production_orders WHERE id = ?', orderId);
-  const ops = await all<Omit<OrderOperation, 'operators' | 'waiting_for' | 'missing_materials' | 'qty_input' | 'qty_remaining'>>(
-    db,
-    `SELECT op.id, op.seq, op.process_id, p.code AS process_code, p.name AS process_name,
-            op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.qty_rework, op.qty_scrap, op.std_minutes,
-            op.instructions, op.started_at, op.finished_at
-     FROM mrp.order_operations op JOIN mrp.processes p ON p.id = op.process_id
-     LEFT JOIN mrp.workstations w ON w.id = op.workstation_id
-     WHERE op.order_id = ? ORDER BY op.seq`,
-    orderId,
-  );
+type OperatorOfStep = OrderOperation['operators'][number] & { operation_id: number };
+type BaseOperation = Omit<OrderOperation, 'operators' | 'waiting_for' | 'missing_materials' | 'qty_input' | 'qty_remaining'>;
+
+/** Same rules as operationGate, computed from rows already loaded (no extra round trips). */
+function gateFromRows(op: BaseOperation, ops: readonly BaseOperation[], materials: readonly OrderMaterial[]): OperationGate {
+  if (op.status === 'CONCLUIDA' || op.process_code === 'SEPARACAO') return { waiting_for: [], missing_materials: [] };
+  const previous = ops.filter((x) => x.seq < op.seq && x.process_code !== 'SEPARACAO').at(-1);
+  const waiting_for = previous && previous.qty_done <= 0 ? [previous.process_name] : [];
+  const missing_materials = materials
+    .filter((m) => m.operation_id === op.id && m.qty_picked < m.qty_required)
+    .map((m) => m.code)
+    .sort();
+  return { waiting_for, missing_materials };
+}
+
+/** Steps of an order with their gate and assigned people: three queries, whatever the number of steps. */
+async function getOperations(db: Db, orderId: number, quantity: number, materials: readonly OrderMaterial[]): Promise<OrderOperation[]> {
+  const [ops, people] = await Promise.all([
+    all<BaseOperation>(
+      db,
+      `SELECT op.id, op.seq, op.process_id, p.code AS process_code, p.name AS process_name,
+              op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.qty_rework, op.qty_scrap, op.std_minutes,
+              op.instructions, op.started_at, op.finished_at
+       FROM mrp.order_operations op JOIN mrp.processes p ON p.id = op.process_id
+       LEFT JOIN mrp.workstations w ON w.id = op.workstation_id
+       WHERE op.order_id = ? ORDER BY op.seq`,
+      orderId,
+    ),
+    all<OperatorOfStep>(
+      db,
+      `SELECT a.operation_id, opr.id, opr.name, opr.registration, opr.shift, a.queue_position
+       FROM mrp.operation_assignments a JOIN mrp.operators opr ON opr.id = a.operator_id
+       JOIN mrp.order_operations op ON op.id = a.operation_id
+       WHERE op.order_id = ? ORDER BY opr.name`,
+      orderId,
+    ),
+  ]);
   const result: OrderOperation[] = [];
-  let input = order?.quantity ?? 0;
+  let input = quantity;
   for (const op of ops) {
     const isSeparation = op.process_code === 'SEPARACAO';
-    const qty_input = isSeparation ? (order?.quantity ?? 0) : round(input);
+    const qty_input = isSeparation ? quantity : round(input);
     const qty_remaining = isSeparation ? 0 : round(Math.max(input - op.qty_done - op.qty_scrap, 0));
     if (!isSeparation) input = op.qty_done;
-    const gate = op.status === 'CONCLUIDA' ? { waiting_for: [], missing_materials: [] } : await operationGate(db, op.id);
-    const operators = await all<OrderOperation['operators'][number]>(
-      db,
-      `SELECT opr.id, opr.name, opr.registration, opr.shift, a.queue_position
-       FROM mrp.operation_assignments a JOIN mrp.operators opr ON opr.id = a.operator_id
-       WHERE a.operation_id = ? ORDER BY opr.name`,
-      op.id,
-    );
-    result.push({ ...op, ...gate, operators, qty_input, qty_remaining });
+    const operators = people.filter((p) => p.operation_id === op.id).map(({ operation_id: _, ...rest }) => rest);
+    result.push({ ...op, ...gateFromRows(op, ops, materials), operators, qty_input, qty_remaining });
   }
   return result;
 }
 
 export async function getOrder(db: Db, id: number): Promise<OrderDetail> {
-  const row = await getOrderRow(db, id);
-  const materials = await all<OrderMaterial>(
-    db,
-    `SELECT m.id, m.item_id, i.code, i.description, i.unit, i.stock, m.qty_per_unit, m.qty_required, m.qty_picked,
-            opr.name AS picked_by_name, m.picked_at,
-            m.operation_id, oo.seq AS operation_seq, p.name AS operation_name
-     FROM mrp.order_materials m JOIN mrp.items i ON i.id = m.item_id LEFT JOIN mrp.operators opr ON opr.id = m.picked_by
-     LEFT JOIN mrp.order_operations oo ON oo.id = m.operation_id
-     LEFT JOIN mrp.processes p ON p.id = oo.process_id
-     WHERE m.order_id = ? ORDER BY COALESCE(oo.seq, 0), m.id`,
-    id,
-  );
-  const events = await all<OrderDetail['events'][number]>(
-    db,
-    `SELECT e.id, e.type, e.message, e.created_at, opr.name AS operator_name, e.actor
-     FROM mrp.order_events e LEFT JOIN mrp.operators opr ON opr.id = e.operator_id
-     WHERE e.order_id = ? ORDER BY e.id DESC`,
-    id,
-  );
-  return {
-    ...row, materials, operations: await getOperations(db, id), children: await listOrders(db, { parentId: id }), events,
-    drawings: await orderDrawings(db, id),
-  };
+  // Independent reads run in parallel: on a remote database each one costs a network round trip.
+  const [row, materials, events, children, drawings] = await Promise.all([
+    getOrderRow(db, id),
+    all<OrderMaterial>(
+      db,
+      `SELECT m.id, m.item_id, i.code, i.description, i.unit, i.stock, m.qty_per_unit, m.qty_required, m.qty_picked,
+              opr.name AS picked_by_name, m.picked_at,
+              m.operation_id, oo.seq AS operation_seq, p.name AS operation_name
+       FROM mrp.order_materials m JOIN mrp.items i ON i.id = m.item_id LEFT JOIN mrp.operators opr ON opr.id = m.picked_by
+       LEFT JOIN mrp.order_operations oo ON oo.id = m.operation_id
+       LEFT JOIN mrp.processes p ON p.id = oo.process_id
+       WHERE m.order_id = ? ORDER BY COALESCE(oo.seq, 0), m.id`,
+      id,
+    ),
+    all<OrderDetail['events'][number]>(
+      db,
+      `SELECT e.id, e.type, e.message, e.created_at, opr.name AS operator_name, e.actor
+       FROM mrp.order_events e LEFT JOIN mrp.operators opr ON opr.id = e.operator_id
+       WHERE e.order_id = ? ORDER BY e.id DESC`,
+      id,
+    ),
+    listOrders(db, { parentId: id }),
+    orderDrawings(db, id),
+  ]);
+  const operations = await getOperations(db, id, row.quantity, materials);
+  return { ...row, materials, operations, children, events, drawings };
 }
 
 export async function updateOrderHeader(
