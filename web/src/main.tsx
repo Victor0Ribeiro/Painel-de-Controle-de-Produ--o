@@ -1,11 +1,12 @@
 import { lazy, StrictMode, Suspense, useEffect, useState, type ComponentType, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { ROLE_LABEL, type Capability, type Role } from '../../server/permissions.ts';
 import { GlobalSearch } from './components/GlobalSearch.tsx';
 import { Icon, type IconName } from './components/icons.tsx';
 import { Avatar, Toaster } from './components/ui.tsx';
 import { AuthGate, useAuth, type Me } from './auth.tsx';
+import { bottomScreens, HOME_SCREEN, visibleAreas } from './menu.ts';
 import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './theme.ts';
 import { usePersisted } from './usePersisted.ts';
 import { OfflineReports } from './components/OfflineReports.tsx';
@@ -34,6 +35,7 @@ function screen(load: () => Promise<{ default: ComponentType }>): ComponentType 
 }
 
 const Dashboard = screen(() => import('./pages/Dashboard.tsx'));
+const Home = screen(() => import('./pages/Home.tsx'));
 const Evaluations = screen(() => import('./pages/Evaluations.tsx'));
 const History = screen(() => import('./pages/History.tsx'));
 const ItemEdit = screen(() => import('./pages/ItemEdit.tsx'));
@@ -74,82 +76,39 @@ const Capacity = screen(() => import('./pages/Capacity.tsx'));
 
 const Loading = () => <p className="empty">Carregando…</p>;
 
-/** Who may open a screen: a capability, or a custom rule (sector leaders on Avaliações). */
-type Access = Capability | ((me: Me) => boolean);
-
-interface Screen { to: string; label: string; icon: IconName; access: Access; element: ReactElement; end?: boolean; short?: string }
-
-
-/*
- * Each person sees only the screens their roles use. The server checks every request anyway:
- * hiding a menu here is convenience, not protection.
- */
-const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
-  {
-    title: 'Vendas',
-    screens: [
-      { to: '/pedidos', label: 'Pedidos de venda', short: 'Pedidos', icon: 'sheet', access: 'sales.read', element: <SalesOrders /> },
-      { to: '/clientes', label: 'Clientes', icon: 'users', access: 'sales.read', element: <Customers /> },
-      { to: '/expedicao', label: 'Expedição', icon: 'transfer', access: 'shipping.read', element: <Shipping /> },
-    ],
-  },
-  {
-    title: 'Compras',
-    screens: [
-      { to: '/compras', label: 'Compras', icon: 'package', access: 'purchases.read', element: <Purchasing /> },
-      { to: '/fornecedores', label: 'Fornecedores', icon: 'users', access: 'purchases.read', element: <Suppliers /> },
-      { to: '/recebimento', label: 'Recebimento', short: 'Receber', icon: 'download', access: 'receiving.read', element: <Receiving /> },
-    ],
-  },
-  {
-    title: 'Planejamento',
-    screens: [
-      { to: '/', label: 'Painel', short: 'Painel', icon: 'dashboard', end: true, access: 'reports.read', element: <Dashboard /> },
-      { to: '/ordens', label: 'Ordens de produção', short: 'Ordens', icon: 'orders', access: 'orders.read', element: <Orders /> },
-      { to: '/roteiros', label: 'Roteiros de item', icon: 'routing', access: 'items.read', element: <Items /> },
-      { to: '/carga', label: 'Carga por posto', icon: 'layers', access: 'capacity.read', element: <Capacity /> },
-      { to: '/reposicoes', label: 'Reposição de refugo', short: 'Reposição', icon: 'rotate', access: 'orders.read', element: <Replacements /> },
-      { to: '/tintas', label: 'Tintas', icon: 'brush', access: 'paints.write', element: <Paints /> },
-    ],
-  },
-  {
-    title: 'Chão de fábrica',
-    screens: [
-      { to: '/almoxarifado', label: 'Almoxarifado', short: 'Separação', icon: 'package', access: 'picking', element: <Picking /> },
-      { to: '/estoque', label: 'Estoque', icon: 'warehouse', end: true, access: 'stock.read', element: <Stock /> },
-      { to: '/estoque/ajustes', label: 'Ajustes de estoque', icon: 'pencil', access: 'stock.adjust.request', element: <StockAdjustments /> },
-      { to: '/producao', label: 'Linha de produção', short: 'Linha', icon: 'factory', access: 'production.board', element: <Production /> },
-      { to: '/sequencias', label: 'Sequência por pessoa', icon: 'queue', access: 'production.assign', element: <Sequences /> },
-      { to: '/ler-qr', label: 'Ler QR da etapa', short: 'Ler QR', icon: 'search', access: 'production.report', element: <ScanQr /> },
-      { to: '/meu-posto', label: 'Meu posto', short: 'Meu posto', icon: 'user', access: 'production.report', element: <MyStation /> },
-      { to: '/painel-tv', label: 'Painel de TV', icon: 'monitor', access: 'panel.tv', element: <TvPanel /> },
-    ],
-  },
-  {
-    title: 'Manutenção',
-    screens: [
-      { to: '/manutencao', label: 'Chamados de manutenção', short: 'Chamados', icon: 'wrench', end: true, access: 'maintenance.open', element: <Maintenance /> },
-      { to: '/manutencao/maquinas', label: 'Máquinas', icon: 'factory', access: 'maintenance.open', element: <Machines /> },
-      { to: '/manutencao/planos', label: 'Preventiva programada', icon: 'calendar', access: 'maintenance.machines', element: <MaintenancePlans /> },
-      { to: '/manutencao/indicadores', label: 'Indicadores da manutenção', icon: 'target', access: 'maintenance.reports', element: <MaintenanceReport /> },
-    ],
-  },
-  {
-    title: 'Pessoas e cadastros',
-    screens: [
-      { to: '/indicadores', label: 'Indicadores de qualidade', icon: 'target', access: 'quality.read', element: <Quality /> },
-      { to: '/historico', label: 'Histórico', icon: 'history', access: 'reports.read', element: <History /> },
-      { to: '/colaboradores', label: 'Colaboradores', icon: 'users', access: 'people.manage', element: <People /> },
-      { to: '/avaliacoes', label: 'Avaliações', icon: 'target', access: () => true, element: <Evaluations /> },
-      { to: '/cadastros', label: 'Postos de trabalho', icon: 'routing', access: 'resources.write', element: <Registry /> },
-    ],
-  },
-];
-
-const ALL_SCREENS = SCREEN_GROUPS.flatMap((g) => g.screens);
-const BOTTOM_NAV_SIZE = 4;
-
-const allowed = (me: Me, access: Access): boolean => (typeof access === 'function' ? access(me) : me.capabilities.includes(access));
+/** The screen drawn at each menu path (the menu itself is in menu.ts). */
+const SCREEN_ELEMENTS: Record<string, ReactElement> = {
+  '/': <Home />,
+  '/pedidos': <SalesOrders />,
+  '/expedicao': <Shipping />,
+  '/clientes': <Customers />,
+  '/compras': <Purchasing />,
+  '/recebimento': <Receiving />,
+  '/estoque': <Stock />,
+  '/estoque/ajustes': <StockAdjustments />,
+  '/fornecedores': <Suppliers />,
+  '/ordens': <Orders />,
+  '/carga': <Capacity />,
+  '/sequencias': <Sequences />,
+  '/reposicoes': <Replacements />,
+  '/roteiros': <Items />,
+  '/meu-posto': <MyStation />,
+  '/ler-qr': <ScanQr />,
+  '/producao': <Production />,
+  '/almoxarifado': <Picking />,
+  '/painel': <Dashboard />,
+  '/indicadores': <Quality />,
+  '/historico': <History />,
+  '/painel-tv': <TvPanel />,
+  '/manutencao': <Maintenance />,
+  '/manutencao/maquinas': <Machines />,
+  '/manutencao/planos': <MaintenancePlans />,
+  '/manutencao/indicadores': <MaintenanceReport />,
+  '/colaboradores': <People />,
+  '/avaliacoes': <Evaluations />,
+  '/cadastros': <Registry />,
+  '/tintas': <Paints />,
+};
 
 const THEME_LABEL: Record<ThemeMode, { label: string; icon: IconName }> = {
   auto: { label: 'Tema: automático', icon: 'monitor' },
@@ -201,15 +160,15 @@ function Shell() {
     return () => { document.body.classList.remove('menu-locked'); window.removeEventListener('keydown', onKey); };
   }, [menuOpen]);
   // On phones the groups are collapsible (the menu is long); the group of the current screen starts open.
-  const activeGroup = SCREEN_GROUPS.find((g) => g.screens.some((s) => (s.end ? location.pathname === s.to : location.pathname.startsWith(s.to) && s.to !== '/')))?.title ?? null;
+  const areas = visibleAreas(me);
+  const activeGroup = areas.find((g) => g.screens.some((s) => (s.end ? location.pathname === s.to : location.pathname.startsWith(s.to))))?.title ?? null;
   const [openGroups, setOpenGroups] = useState<string[]>([]);
   const isGroupOpen = (title: string) => openGroups.includes(title) || title === activeGroup;
   const toggleGroup = (title: string) => setOpenGroups((list) => (isGroupOpen(title) ? list.filter((t) => t !== title) : [...list, title]));
   useEffect(() => applyTheme(theme), [theme]);
 
-  const screens = ALL_SCREENS.filter((s) => allowed(me, s.access));
-  const home = screens[0];
-  const bottom = screens.filter((s) => s.short).slice(0, BOTTOM_NAV_SIZE);
+  const screens = [HOME_SCREEN, ...areas.flatMap((a) => a.screens)];
+  const bottom = bottomScreens(me);
   const newOrder = can('orders.write');
 
   // Big screen for the factory: no menu, fills the TV.
@@ -238,9 +197,12 @@ function Shell() {
         </div>
         {newOrder && <Link to="/ordens/nova" className="btn btn-primary sidebar-cta"><Icon name="plus" size={16} /> Nova OP</Link>}
         <nav className="sidebar-nav">
-          {SCREEN_GROUPS.map((group) => {
-            const visible = group.screens.filter((s) => allowed(me, s.access));
-            if (visible.length === 0) return null;
+          <NavLink to="/" end className={({ isActive }) => `nav-link nav-home ${isActive ? 'active' : ''}`}>
+            <Icon name="home" />
+            <span>Início</span>
+          </NavLink>
+          {areas.map((group) => {
+            const visible = group.screens;
             return (
               <div key={group.title} className={`nav-group ${isGroupOpen(group.title) ? '' : 'is-collapsed'}`}>
                 <button type="button" className="nav-group-title" onClick={() => toggleGroup(group.title)} aria-expanded={isGroupOpen(group.title)}>
@@ -284,8 +246,7 @@ function Shell() {
           <OfflineReports />
           <Suspense fallback={<Loading />}>
           <Routes>
-            {screens.map((s) => <Route key={s.to} path={s.to} element={s.element} />)}
-            {!screens.some((s) => s.to === '/') && <Route path="/" element={home ? <Navigate to={home.to} replace /> : <NoAccess />} />}
+            {screens.map((s) => <Route key={s.to} path={s.to} element={SCREEN_ELEMENTS[s.to]} />)}
             {newOrder && <Route path="/ordens/nova" element={<OrderNew />} />}
             {can('orders.read') && <Route path="/ordens/:id" element={<OrderDetail />} />}
             {can('production.report') && <Route path="/apontar/:id" element={<Report />} />}
@@ -314,10 +275,6 @@ function Shell() {
       </nav>
     </div>
   );
-}
-
-function NoAccess() {
-  return <p className="empty">Seu usuário ainda não tem perfil de acesso. Procure o PPCP, o RH ou a TI.</p>;
 }
 
 applyTheme(readTheme());

@@ -5,7 +5,7 @@ import * as machines from './domain/machines.ts';
 import * as maintenance from './domain/maintenance.ts';
 import * as plans from './domain/maintenance-plans.ts';
 import { maintenanceReport } from './domain/maintenance-report.ts';
-import type { MaintenanceDetail } from './domain/maintenance-types.ts';
+import { TV_BLOCKS, type MaintenanceDetail } from './domain/maintenance-types.ts';
 import { machineOee } from './domain/oee.ts';
 import * as push from './domain/push.ts';
 import { tvPanel } from './domain/tv-panel.ts';
@@ -139,9 +139,11 @@ export function maintenanceRoutes(db: Db, storage: FileStorage, pushService: pus
     res.json({ ok: true });
   });
 
-  r.get('/tv', requirePermission('panel.tv'), async (_req, res) => {
+  r.get('/tv', requirePermission('panel.tv'), async (req, res) => {
     await plans.generateDuePreventives(db);
-    res.json(await tvPanel(db));
+    // ?blocos=qualidade,vendas… : extra blocks chosen on that TV; unknown names are ignored.
+    const asked = typeof req.query.blocos === 'string' ? req.query.blocos.split(',') : [];
+    res.json(await tvPanel(db, TV_BLOCKS.filter((b) => asked.includes(b))));
   });
   return r;
 }

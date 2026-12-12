@@ -7,11 +7,6 @@ import { fmtDate, fmtDateTime } from '../format.ts';
 
 const REFRESH_MS = 30_000;
 
-const greeting = (): string => {
-  const hour = new Date().getHours();
-  return hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite';
-};
-
 export default function Dashboard() {
   const { data, error, reload } = useLoad(() => api.get<DashboardData>('/reports/dashboard'), 'dash', { keep: true });
   usePolling(reload, REFRESH_MS);
@@ -24,7 +19,7 @@ export default function Dashboard() {
   return (
     <>
       <PageHeader
-        title={`${greeting()}! Este é o painel da fábrica`}
+        title="Painel da produção"
         subtitle={data ? `Hoje, ${fmtDate(data.today)} · atualiza sozinho a cada 30 segundos` : 'Carregando…'}
       />
       <ErrorBox error={error} />

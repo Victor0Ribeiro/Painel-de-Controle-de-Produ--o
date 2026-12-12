@@ -307,4 +307,32 @@ export interface TvPanel {
   urgent_maintenance: number;
   overdue_preventives: number;
   finished_today: number;
+  /* Extra blocks, sent only when the TV asks for them (?blocos=…). */
+  open_orders?: { aberta: number; em_separacao: number; em_producao: number; total: number; late: number };
+  quality?: { today: TvQuality; week: TvQuality; top_scrap: TvReason[]; top_rework: TvReason[] };
+  maintenance_open?: Array<{ id: number; number: string; machine: string | null; urgency: Urgency; status: string; opened_at: string; description: string }>;
+  sales_pending?: Array<{ id: number; number: string; customer_name: string; due_date: string; status: string }>;
+  supply?: {
+    items_short: number;
+    receipts: Array<{ id: number; number: string; supplier_name: string; invoice_number: string; created_at: string }>;
+    late_purchases: Array<{ id: number; number: string; supplier_name: string; expected_date: string }>;
+  };
+  picking?: Array<{ id: number; number: string; item_code: string; item_description: string; due_date: string | null; missing_lines: number }>;
 }
+
+/** Blocks a TV can choose to show. */
+export const TV_BLOCKS = ['producao', 'atrasos', 'qualidade', 'manutencao', 'postos', 'vendas', 'compras', 'separacao'] as const;
+export type TvBlock = (typeof TV_BLOCKS)[number];
+export const TV_BLOCK_LABEL: Record<TvBlock, string> = {
+  producao: 'Produção: em andamento e entregas de hoje',
+  atrasos: 'OPs em aberto e atrasadas',
+  qualidade: 'Qualidade: retrabalho, refugo e motivos',
+  manutencao: 'Manutenção: máquinas paradas e chamados',
+  postos: 'Postos parados',
+  vendas: 'Pedidos de venda pendentes',
+  compras: 'Compras e recebimento',
+  separacao: 'Separação de material pendente',
+};
+
+export interface TvQuality { total: number; rework_rate: number; scrap_rate: number; fpy: number }
+export interface TvReason { label: string; quantity: number; share: number }

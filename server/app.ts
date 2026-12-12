@@ -1,12 +1,13 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { authRoutes, requireAuth, requirePermission as need, resolveSessionSecret, type LoginLimiter } from './auth.ts';
+import { authRoutes, currentUser, requireAuth, requirePermission as need, resolveSessionSecret, type LoginLimiter } from './auth.ts';
 import type { Db } from './db.ts';
 import { AppError, todayStamp } from './domain/common.ts';
 import * as drawings from './domain/drawings.ts';
 import * as exec from './domain/execution.ts';
 import * as exporter from './domain/export.ts';
+import { homeSummary } from './domain/home.ts';
 import * as items from './domain/items.ts';
 import * as orders from './domain/orders.ts';
 import * as paints from './domain/paints.ts';
@@ -250,6 +251,8 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   });
   app.use('/api/auth', authRoutes(db, secret, options.limiter));
   app.use('/api', requireAuth(db, secret));
+  // Home page: numbers per area, limited to what this person's profile shows.
+  app.get('/api/home', async (_req, res) => { res.json(await homeSummary(db, currentUser(res))); });
   app.use('/api/items', itemRoutes(db, storage));
   app.use('/api', catalogRoutes(db, storage));
   app.use('/api/orders', orderRoutes(db));

@@ -72,6 +72,15 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
 
 ## As telas
 
+O menu é dividido por área: **Vendas**, **Compras e estoque**, **Planejamento**, **Produção**,
+**Qualidade e indicadores**, **Manutenção** e **Pessoas e cadastros**. No celular, a barra de baixo mostra as telas
+mais usadas por quem tá logado.
+
+- **Início.** A primeira tela é uma caixa "sanfona" por área, só das áreas do perfil da pessoa. Fechada, a caixa
+  já mostra os avisos (pedidos esperando aprovação, OPs atrasadas, notas a conferir, chamados urgentes…); aberta,
+  mostra os números e os atalhos da área. As caixas com aviso abrem sozinhas na primeira vez, e depois o sistema
+  lembra quais a pessoa deixou abertas. Em cima ficam atalhos rápidos (apontar produção, nova OP, abrir chamado…).
+
 **Vendas**
 - **Pedidos de venda.** O Comercial lança a OV (OV-000001…) com cliente, número do pedido do cliente, prazo e
   produtos, sem preço. Salva como rascunho e, quando tá certo, *envia pro PPCP*.
@@ -83,7 +92,7 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
   NF e transportadora. Quando sai tudo, o pedido fica como *Expedida*.
 
 **Planejamento**
-- **Painel.** O resumo do dia: OPs por situação, atrasadas, carga por setor.
+- **Painel da produção** (/painel). O resumo do dia: OPs por situação, atrasadas, carga por setor.
 - **Ordens de produção.** Busca (por OP, item, OV ou cliente), filtros, detalhe e impressão.
   A **OP impressa em A4** tem:
   - um bloco por etapa, com os materiais, o tempo estimado (min/un × quantidade) e um **QR**;
@@ -133,8 +142,12 @@ estornar, aprovar…) fica registrado com o nome de quem tava logado.
   falta de operador, setup, aguardando PPCP, qualidade); ela aparece na TV e conta no OEE.
 - **Apontamento sem internet.** Se cai a conexão, o apontamento fica guardado no celular e vai sozinho quando ela
   volta, sem duplicar.
-- **Painel de TV.** Tela escura pra deixar na TV da fábrica: OPs em produção, atrasadas e entregas do dia, máquinas
-  paradas, postos parados, chamados urgentes e preventivas atrasadas. Atualiza a cada 30 s.
+- **Painel de TV.** Tela escura pra deixar na TV da fábrica. Na engrenagem se escolhe o que mostrar: produção,
+  OPs em aberto e atrasadas, qualidade (retrabalho, refugo, FPY e motivos), manutenção, postos, pedidos de venda
+  pendentes, compras e recebimento, e separação de material. Dá pra mostrar tudo junto ou um bloco por vez,
+  trocando a cada 10, 20, 30 ou 60 s. A escolha fica salva em cada TV. Máquinas e postos parados aparecem sempre
+  no topo. Atualiza a cada 30 s. Todo perfil pode abrir a TV, então os blocos de vendas e compras ficam visíveis
+  pra quem estiver na frente dela.
 
 **Manutenção**
 - **Chamados de manutenção.** Qualquer um abre (inclusive pelo QR colado na máquina): urgência, tipo, causa,
