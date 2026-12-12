@@ -8,3 +8,4 @@ chat mrp.txt
 .env.*
 !.env.example
 .vercel
+docs/PROGRESSO.md

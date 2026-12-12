@@ -16,8 +16,6 @@ Comercial lança o pedido (OV)
    → Logística expede o pedido
 ```
 
-O histórico de como cheguei até aqui (fases, decisões, o que falta) tá em [docs/PROGRESSO.md](docs/PROGRESSO.md).
-
 ## Rodando na minha máquina
 
 Precisa do **Node.js 24+**. Em produção o banco é o **Supabase (Postgres)**. Sem `DATABASE_URL`, o app sobe
@@ -164,7 +162,6 @@ server/             API Express + Postgres (Supabase; PGlite local e nos testes)
   storage.ts        arquivos dos desenhos (Supabase Storage ou pasta local)
 web/src/            React + Vite, uma página por tela
 tests/              vitest (regras e API)
-docs/PROGRESSO.md   o diário da refatoração
 ```
 
 Tudo passa pela API em `/api`. Se um dia eu quiser ligar isso com outro sistema (ERP, nota fiscal),
