@@ -32,6 +32,7 @@ export default function SalesOrderEdit() {
   const navigate = useNavigate();
   const order = useLoad(() => (id ? api.get<SalesOrder>(`/sales-orders/${id}`) : Promise.resolve(undefined)), `sales-order-${id ?? 'new'}`);
   const customers = useLoad(() => api.get<Customer[]>('/customers'), 'customers');
+  const nextNumber = useLoad(() => (isNew ? api.get<{ number: string }>('/sales-orders/next-number') : Promise.resolve(null)), `sales-next-number-${isNew}`);
   const [draft, setDraft] = useState<Draft>(newDraft);
   const [confirm, setConfirm] = useState<'send' | 'cancel' | 'approve' | 'reject' | null>(null);
   const [reason, setReason] = useState('');
@@ -179,6 +180,9 @@ export default function SalesOrderEdit() {
         <>
           <section className="card">
             <div className="form-grid">
+              <Field label="Número" hint={isNew ? 'Gerado automaticamente, em sequência, ao salvar' : undefined}>
+                <input className="input mono" readOnly disabled value={isNew ? nextNumber.data?.number ?? 'OV-…' : order.data?.number ?? ''} />
+              </Field>
               <Field label="Cliente" hint={customers.data?.length === 0 ? 'Cadastre o cliente na tela Clientes' : undefined}>
                 <select className="input" disabled={!editable} value={draft.customerId ?? ''}
                   onChange={(e) => setDraft({ ...draft, customerId: e.target.value ? Number(e.target.value) : null })}>

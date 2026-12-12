@@ -168,13 +168,21 @@ export async function getSalesOrder(db: Db, id: number): Promise<SalesOrder> {
   return { ...order, items, orders };
 }
 
+const salesNumber = (n: number): string => `OV-${String(n).padStart(6, '0')}`;
+
+/** Number the next order will get (shown on the new-order form; reserved only when saved). */
+export async function peekNextSalesNumber(db: Db): Promise<string> {
+  const row = await one<{ last_number: number }>(db, 'SELECT last_number FROM mrp.sales_counter WHERE id = 1');
+  return salesNumber((row?.last_number ?? 0) + 1);
+}
+
 /** Continuous numbering OV-000001, never restarted. */
 async function nextSalesNumber(db: Db): Promise<string> {
   const row = await one<{ last_number: number }>(
     db, 'UPDATE mrp.sales_counter SET last_number = last_number + 1 WHERE id = 1 RETURNING last_number',
   );
   if (!row) throw new Error('Contador de pedidos de venda ausente (migração 0005).');
-  return `OV-${String(row.last_number).padStart(6, '0')}`;
+  return salesNumber(row.last_number);
 }
 
 /**

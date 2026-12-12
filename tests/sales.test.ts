@@ -41,11 +41,15 @@ describe('clientes', () => {
 describe('pedido de venda (OV)', () => {
   it('o Comercial lança: número OV contínuo, rascunho, com quem lançou', async () => {
     const { sales, order } = await setup();
+    // The new-order form shows the next number before saving, without reserving it.
+    expect((await sales.get('/api/sales-orders/next-number')).body).toEqual({ number: 'OV-000001' });
+    expect((await sales.get('/api/sales-orders/next-number')).body).toEqual({ number: 'OV-000001' });
     const first = await sales.post('/api/sales-orders').send(order());
     expect(first.status).toBe(201);
     expect(first.body).toMatchObject({ number: 'OV-000001', status: 'RASCUNHO', customer_name: 'Metalúrgica Alfa', created_by_name: 'Caio', lines: 1 });
     expect(first.body.items[0]).toMatchObject({ item_code: FINISHED, quantity: 3 });
     expect((await sales.post('/api/sales-orders').send(order())).body.number).toBe('OV-000002');
+    expect((await sales.get('/api/sales-orders/next-number')).body).toEqual({ number: 'OV-000003' });
   });
 
   it('recusa item que não é produto acabado, item repetido e prazo no passado', async () => {

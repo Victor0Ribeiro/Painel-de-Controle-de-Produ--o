@@ -26,6 +26,8 @@ export function salesRoutes(db: Db): express.Router {
     const status = v.parse(v.salesStatusQuery, req.query.status || undefined);
     res.json(await sales.listSalesOrders(db, status));
   });
+  // Before /:id so it is not taken as an id.
+  r.get('/sales-orders/next-number', write, async (_req, res) => { res.json({ number: await sales.peekNextSalesNumber(db) }); });
   r.get('/sales-orders/:id', read, async (req, res) => { res.json(await sales.getSalesOrder(db, paramId(req))); });
   r.post('/sales-orders', write, async (req, res) => {
     res.status(201).json(await sales.createSalesOrder(db, v.parse(v.salesOrderSchema, req.body)));

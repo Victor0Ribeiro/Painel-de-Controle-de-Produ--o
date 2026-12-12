@@ -228,6 +228,61 @@ export async function setScores(db: Db, personId: number, scores: Array<{ skillI
   });
 }
 
+/* ---------- behaviour notes ---------- */
+
+export interface BehaviorNote {
+  id: number;
+  operator_id: number;
+  note: string;
+  created_at: string;
+  author_name: string | null;
+}
+
+const NOTE_MAX_LENGTH = 2000;
+
+export function listBehaviorNotes(db: Db, personId: number): Promise<BehaviorNote[]> {
+  return all<BehaviorNote>(
+    db,
+    `SELECT n.id, n.operator_id, n.note, n.created_at, a.name AS author_name
+     FROM mrp.behavior_notes n LEFT JOIN mrp.operators a ON a.id = n.created_by
+     WHERE n.operator_id = ? ORDER BY n.created_at DESC, n.id DESC`,
+    personId,
+  );
+}
+
+export async function addBehaviorNote(db: Db, personId: number, note: string, authorId: number): Promise<BehaviorNote[]> {
+  await getPerson(db, personId);
+  const text = note.trim();
+  if (text === '') throw badRequest('Escreva a observação.');
+  if (text.length > NOTE_MAX_LENGTH) throw badRequest(`A observação pode ter até ${NOTE_MAX_LENGTH} caracteres.`);
+  await insert(db, 'INSERT INTO mrp.behavior_notes (operator_id, note, created_by, created_at) VALUES (?, ?, ?, ?)', personId, text, authorId, nowStamp());
+  return listBehaviorNotes(db, personId);
+}
+
+export async function getBehaviorNote(db: Db, noteId: number): Promise<{ id: number; operator_id: number }> {
+  const row = await one<{ id: number; operator_id: number }>(db, 'SELECT id, operator_id FROM mrp.behavior_notes WHERE id = ?', noteId);
+  if (!row) throw notFound('Observação');
+  return row;
+}
+
+export async function deleteBehaviorNote(db: Db, noteId: number): Promise<BehaviorNote[]> {
+  const row = await getBehaviorNote(db, noteId);
+  await run(db, 'DELETE FROM mrp.behavior_notes WHERE id = ?', noteId);
+  return listBehaviorNotes(db, row.operator_id);
+}
+
+/** What anyone sees about themselves: their own scores and behaviour notes (read-only). */
+export async function ownEvaluation(db: Db, personId: number): Promise<{ skills: EvalSkill[]; person: EvalPerson; notes: BehaviorNote[] }> {
+  const [skills, row, scores, notes] = await Promise.all([
+    listSkills(db),
+    one<{ id: number; name: string; registration: string; sector_id: number | null }>(db, 'SELECT id, name, registration, sector_id FROM mrp.operators WHERE id = ?', personId),
+    all<{ skill_id: number; score: number }>(db, 'SELECT skill_id, score FROM mrp.skill_scores WHERE operator_id = ?', personId),
+    listBehaviorNotes(db, personId),
+  ]);
+  if (!row) throw notFound('Colaborador');
+  return { skills, person: { ...row, scores: Object.fromEntries(scores.map((s) => [s.skill_id, s.score])) }, notes };
+}
+
 /** Everything the evaluation dashboard needs; `sectorId` limits it to one sector (leaders). */
 export async function evaluationData(db: Db, sectorId: number | null = null): Promise<{ skills: EvalSkill[]; sectors: EvalSector[]; people: EvalPerson[] }> {
   const skills = await listSkills(db);

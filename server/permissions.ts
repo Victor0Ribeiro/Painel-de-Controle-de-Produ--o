@@ -15,8 +15,8 @@ const ALL: readonly Role[] = ROLES;
 export const CAPABILITIES = {
   /** Cadastro de colaboradores, setores, habilidades, perfis, PIN/senha. */
   'people.manage': ['PPCP', 'RH', 'TI'],
-  /** Dar notas de habilidade (líderes também, só no próprio setor). */
-  'people.evaluate': ['PPCP', 'RH'],
+  /** Dar notas e observações de comportamento (líderes também, só no próprio setor). */
+  'people.evaluate': ['PPCP', 'RH', 'TI'],
   /** Dashboard de colaboradores (líderes também, só o próprio setor). */
   'people.dashboard': ['PPCP', 'RH', 'TI'],
   'items.read': ALL,

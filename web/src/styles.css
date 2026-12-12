@@ -771,3 +771,34 @@ tr.selected td { background: var(--accent-soft); }
 .plain-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .badge-parcial { background: var(--warn-soft); color: var(--warn); }
 .badge-recebida { background: var(--ok-soft); color: var(--ok); }
+
+/* Behaviour notes (Avaliações) */
+.note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.note-list li { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+
+/* Pending rework block (report form) */
+.rework-box { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px dashed var(--warn); border-radius: 12px; background: var(--warn-soft); }
+
+/* =========================================================
+   Phones: menu that fits the real screen, touch-sized controls, no zoom on input focus
+   ========================================================= */
+.nav-group-title { display: flex; align-items: center; justify-content: space-between; width: 100%; background: none; border: 0; cursor: default; font-family: inherit; text-align: left; }
+.nav-group-title .icon { display: none; }
+.sidebar-brand { display: flex; align-items: center; justify-content: space-between; }
+.sidebar-close { display: none; }
+@media (max-width: 960px) {
+  /* 100vh includes the area under the browser bar on phones: dvh is the visible height. */
+  .sidebar { height: 100vh; height: 100dvh; width: min(300px, 86vw); overscroll-behavior: contain; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .sidebar-close { display: inline-grid; }
+  body.menu-locked { overflow: hidden; }
+  .nav-group-title { cursor: pointer; padding: 8px 10px; min-height: 36px; }
+  .nav-group-title .icon { display: inline-block; transition: transform .15s ease; }
+  .nav-group.is-collapsed .nav-group-title .icon { transform: rotate(-90deg); }
+  .nav-group.is-collapsed .nav-link { display: none; }
+  .sidebar-nav { gap: 4px; }
+  .nav-link { padding: 11px 10px; }
+  .btn-icon { width: 40px; height: 40px; }
+  .btn-sm, .input-sm { min-height: 40px; }
+  /* iPhone zooms the page when a field under 16px gets focus. */
+  .input, select.input, textarea.input, .global-search input { font-size: 16px; }
+}

@@ -110,6 +110,42 @@ describe('setores, líderes e avaliações', () => {
     expect(all.people.find((p: { id: number }) => p.id === maria).scores[skills[0]?.id ?? 0]).toBe(8);
   });
 
+  it('observações de comportamento: só avaliadores escrevem; cada um vê só a própria avaliação', async () => {
+    const { db, app, owner } = await appFor();
+    const producao = await sectorId(db, 'Produção');
+    const joao = await operatorId(db, 'João');
+    const maria = await operatorId(db, 'Maria');
+    const luan = await operatorId(db, 'Luan');
+    await owner.put(`/api/sectors/${producao}`).send({ name: 'Produção', leaderId: joao });
+    const skills = (await owner.get('/api/skills')).body as Array<{ id: number }>;
+    const leader = await badgeAgent(app, '1003');
+
+    // Leader writes about someone in the sector, never about himself.
+    expect((await leader.post(`/api/people/${maria}/notes`).send({ note: 'Organizada e pontual.' })).status).toBe(201);
+    expect((await leader.put(`/api/people/${maria}/scores`).send({ scores: [{ skillId: skills[0]?.id, score: 9 }] })).status).toBe(200);
+    expect((await leader.post(`/api/people/${joao}/notes`).send({ note: 'Eu mesmo.' })).status).toBe(403);
+    expect((await leader.put(`/api/people/${joao}/scores`).send({ scores: [{ skillId: skills[0]?.id, score: 10 }] })).status).toBe(403);
+    expect((await leader.post(`/api/people/${maria}/notes`).send({ note: '   ' })).status).toBe(400);
+
+    // Maria sees only her own scores and notes, read-only.
+    const mariaAgent = await badgeAgent(app, '1005');
+    const own = (await mariaAgent.get('/api/evaluations/me')).body;
+    expect(own.person.id).toBe(maria);
+    expect(own.person.scores[skills[0]?.id ?? 0]).toBe(9);
+    expect(own.notes.map((n: { note: string }) => n.note)).toEqual(['Organizada e pontual.']);
+    expect(own.notes[0].author_name).toBe('João');
+    expect((await mariaAgent.get(`/api/people/${maria}/notes`)).status).toBe(200);
+    expect((await mariaAgent.get(`/api/people/${luan}/notes`)).status).toBe(403);
+    expect((await mariaAgent.post(`/api/people/${luan}/notes`).send({ note: 'x' })).status).toBe(403);
+    expect((await mariaAgent.get('/api/evaluations')).status).toBe(403);
+    const noteId = own.notes[0].id as number;
+    expect((await mariaAgent.delete(`/api/behavior-notes/${noteId}`)).status).toBe(403);
+
+    // The leader removes it; the owner (master) can write about anyone.
+    expect((await leader.delete(`/api/behavior-notes/${noteId}`)).body).toEqual([]);
+    expect((await owner.post(`/api/people/${luan}/notes`).send({ note: 'Ótimo na separação.' })).status).toBe(201);
+  });
+
   it('cadastra e remove habilidades', async () => {
     const { owner } = await appFor();
     const added = await owner.post('/api/skills').send({ name: 'Liderança' });

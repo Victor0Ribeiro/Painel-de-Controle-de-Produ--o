@@ -35,7 +35,7 @@ export default function Report() {
         <section className="card">
           {op.status === 'CONCLUIDA' || state.order.status === 'CONCLUIDA' || state.order.status === 'CANCELADA' ? (
             <p>Esta etapa não recebe mais apontamento: <StatusBadge status={op.status === 'CONCLUIDA' ? op.status : state.order.status} />
-              {' '}({fmtQty(op.qty_done)} produzidas, {fmtQty(op.qty_scrap)} refugo).</p>
+              {' '}({fmtQty(op.qty_done)} boas, {fmtQty(op.qty_scrap)} refugo).</p>
           ) : op.waiting_for.length > 0 || op.missing_materials.length > 0 ? (
             <p className="error-box" style={{ margin: 0 }}>
               {op.waiting_for.length > 0 ? `Aguardando peças de: ${op.waiting_for.join(', ')}. ` : ''}

@@ -154,7 +154,10 @@ function withRates(row: { good: number; rework: number; scrap: number }): Qualit
 export async function qualityReport(db: Db, from: string, to: string): Promise<QualityReport> {
   const range = `r.created_at >= ? AND r.created_at < ?`;
   const end = `${to} 99`;
-  const sums = 'SUM(r.good) AS good, SUM(r.rework) AS rework, SUM(r.scrap) AS scrap';
+  // Rework results (kind RETRABALHO) do not add pieces: recovered ones were already counted as rework,
+  // and pieces lost after rework move from rework to scrap. So every piece is counted once.
+  const sums = `SUM(CASE WHEN r.kind = 'RETRABALHO' THEN 0 ELSE r.good END) AS good,
+    SUM(CASE WHEN r.kind = 'RETRABALHO' THEN -r.scrap ELSE r.rework END) AS rework, SUM(r.scrap) AS scrap`;
   const grouped = async (keySql: string, labelSql: string, joins: string): Promise<QualityRow[]> =>
     (await all<{ key: string; label: string; good: number; rework: number; scrap: number }>(
       db,

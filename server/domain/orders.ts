@@ -80,6 +80,8 @@ export interface OrderOperation {
   operators: Array<{ id: number; name: string; registration: string; shift: number; queue_position: number }>;
   qty_rework: number;
   qty_scrap: number;
+  /** Reported as rework, waiting for the result (keeps the step open). */
+  qty_rework_pending: number;
   /** Pieces that reached the step (order quantity for the first step, else produced by the previous). */
   qty_input: number;
   /** Still to report on the step. */
@@ -428,7 +430,7 @@ async function getOperations(db: Db, orderId: number, quantity: number, material
     all<BaseOperation>(
       db,
       `SELECT op.id, op.seq, op.process_id, p.code AS process_code, p.name AS process_name,
-              op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.qty_rework, op.qty_scrap, op.std_minutes,
+              op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.qty_rework, op.qty_rework_pending, op.qty_scrap, op.std_minutes,
               op.instructions, op.started_at, op.finished_at
        FROM mrp.order_operations op JOIN mrp.processes p ON p.id = op.process_id
        LEFT JOIN mrp.workstations w ON w.id = op.workstation_id
@@ -449,7 +451,7 @@ async function getOperations(db: Db, orderId: number, quantity: number, material
   for (const op of ops) {
     const isSeparation = op.process_code === 'SEPARACAO';
     const qty_input = isSeparation ? quantity : round(input);
-    const qty_remaining = isSeparation ? 0 : round(Math.max(input - op.qty_done - op.qty_scrap, 0));
+    const qty_remaining = isSeparation ? 0 : round(Math.max(input - op.qty_done - op.qty_scrap - op.qty_rework_pending, 0));
     if (!isSeparation) input = op.qty_done;
     const operators = people.filter((p) => p.operation_id === op.id).map(({ operation_id: _, ...rest }) => rest);
     result.push({ ...op, ...gateFromRows(op, ops, materials), operators, qty_input, qty_remaining });

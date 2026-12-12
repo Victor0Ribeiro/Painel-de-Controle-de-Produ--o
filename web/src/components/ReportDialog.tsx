@@ -36,10 +36,80 @@ export function useStep(operationId: number) {
 }
 
 /**
- * Partial report of a step: good, rework (reworked and then good) and scrap. Scrap opens a replacement
- * request for PPCP. The Endereçamento step also asks for the storage location.
+ * Reporting of a step. Pending rework (if any) comes first: its result releases the recovered pieces.
+ * Then the normal report of what is still left at the step.
  */
 export function ReportForm({ order, op, operatorId, onDone, big }: {
+  order: OrderDetail;
+  op: OrderOperation;
+  operatorId?: number | null;
+  onDone: (result: OrderDetail) => void;
+  big?: boolean;
+}) {
+  return (
+    <div className="report-form">
+      {op.qty_rework_pending > 0 && <ReworkForm order={order} op={op} operatorId={operatorId} onDone={onDone} big={big} />}
+      {op.qty_remaining > 0 && <ProductionForm order={order} op={op} operatorId={operatorId} onDone={onDone} big={big} />}
+      {op.qty_remaining <= 0 && op.qty_rework_pending <= 0 && <p className="muted" style={{ margin: 0 }}>Nada a apontar agora: aguarde as peças da etapa anterior.</p>}
+    </div>
+  );
+}
+
+/** Result of the rework waiting at the step: recovered pieces go on, the rest is scrap. */
+function ReworkForm({ order, op, operatorId, onDone, big }: {
+  order: OrderDetail;
+  op: OrderOperation;
+  operatorId?: number | null;
+  onDone: (result: OrderDetail) => void;
+  big?: boolean;
+}) {
+  const [good, setGood] = useState(String(op.qty_rework_pending));
+  const [scrap, setScrap] = useState('0');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const total = toNumber(good) + toNumber(scrap);
+  const tooMuch = total > op.qty_rework_pending + 1e-9;
+  const invalid = total <= 0 || tooMuch || (toNumber(scrap) > 0 && !notes.trim());
+  const submit = async () => {
+    setBusy(true);
+    const result = await attempt(() => api.post<OrderDetail>(`/operations/${op.id}/rework`, {
+      operatorId: operatorId ?? null, good: toNumber(good), scrap: toNumber(scrap), notes: notes.trim() || null,
+    }), 'Retrabalho apontado');
+    setBusy(false);
+    if (result) onDone(result);
+  };
+  const field = (label: string, value: string, set: (v: string) => void, hint?: string) => (
+    <Field label={label} hint={hint}>
+      <input className={`input num ${big ? 'input-lg' : ''}`} inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} onFocus={(e) => e.target.select()} />
+    </Field>
+  );
+  return (
+    <div className="rework-box">
+      <div className="report-summary">
+        <span className="report-icon"><Icon name="wrench" size={22} /></span>
+        <div>
+          <div className="strong">Retrabalho pendente · {op.process_name}</div>
+          <div className="muted small">Aponte o resultado quando terminar: as boas seguem para a próxima etapa.</div>
+        </div>
+        <div className="report-qty">{fmtQty(op.qty_rework_pending)}<small>{order.unit} em retrabalho</small></div>
+      </div>
+      <div className="form-grid">
+        {field('Ficaram boas', good, setGood, 'Seguem para a próxima etapa')}
+        {field('Refugo', scrap, setScrap, 'Sem conserto: vai para reposição')}
+      </div>
+      {toNumber(scrap) > 0 && (
+        <Field label="Motivo do refugo"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: empenou na solda" /></Field>
+      )}
+      {tooMuch && <p className="error-box" style={{ margin: 0 }}>Só há {fmtQty(op.qty_rework_pending)} {order.unit} aguardando retrabalho.</p>}
+      <button type="button" className={`btn btn-ok ${big ? 'btn-lg' : ''}`} disabled={invalid || busy} onClick={() => void submit()}>
+        {busy ? 'Aguarde…' : `Apontar retrabalho (${fmtQty(total)} ${order.unit})`}
+      </button>
+    </div>
+  );
+}
+
+/** Normal report: good, rework (stays pending here) and scrap. Endereçamento also asks for the location. */
+function ProductionForm({ order, op, operatorId, onDone, big }: {
   order: OrderDetail;
   op: OrderOperation;
   operatorId?: number | null;
@@ -84,12 +154,13 @@ export function ReportForm({ order, op, operatorId, onDone, big }: {
         <div className="report-qty">{fmtQty(op.qty_remaining)}<small>{order.unit} a apontar</small></div>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
-        Chegaram {fmtQty(op.qty_input)} {order.unit} · já apontadas {fmtQty(op.qty_done + op.qty_scrap)}
-        {op.qty_scrap > 0 ? ` (${fmtQty(op.qty_scrap)} refugo)` : ''}. Pode apontar só uma parte: a próxima etapa já fica liberada.
+        Chegaram {fmtQty(op.qty_input)} {order.unit} · boas {fmtQty(op.qty_done)}
+        {op.qty_scrap > 0 ? ` · refugo ${fmtQty(op.qty_scrap)}` : ''}{op.qty_rework_pending > 0 ? ` · em retrabalho ${fmtQty(op.qty_rework_pending)}` : ''}.
+        Pode apontar só uma parte: as boas já ficam liberadas para a próxima etapa.
       </p>
       <div className="form-grid">
         {qtyInput('Boas', good, setGood)}
-        {qtyInput('Retrabalho', rework, setRework, 'Retrabalhadas e aprovadas')}
+        {!isStorage && qtyInput('Retrabalho', rework, setRework, 'Ficam aqui até apontar o retrabalho')}
         {qtyInput('Refugo', scrap, setScrap, 'Perdidas: vai para reposição')}
       </div>
       {toNumber(scrap) > 0 && (

@@ -185,6 +185,7 @@ function StepRow({ op, order, onOpen, onStart, onReport }: {
           {op.status !== 'PENDENTE' && <StatusBadge status={op.status} />}
           {op.status === 'PENDENTE' && !isSeparation && !closed && <GateNotice compact waitingFor={op.waiting_for} missingMaterials={op.missing_materials} />}
           {isSeparation && <span className="badge no-dot">em paralelo</span>}
+          {op.qty_rework_pending > 0 && <span className="badge badge-wait no-dot">{fmtQty(op.qty_rework_pending)} em retrabalho</span>}
         </div>
         <div className="step-meta">
           {isSeparation

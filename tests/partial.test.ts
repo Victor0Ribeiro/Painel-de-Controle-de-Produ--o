@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.ts';
 import { run } from '../server/domain/common.ts';
-import { pickAll, reportOperation, reopenOperation } from '../server/domain/execution.ts';
+import { finishOperation, pickAll, reportOperation, reportRework, reopenOperation } from '../server/domain/execution.ts';
 import { createOrder, getOrder, type OrderDetail } from '../server/domain/orders.ts';
 import { approveReplacement, listReplacements, qualityReport, rejectReplacement } from '../server/domain/quality.ts';
 import { todayStamp } from '../server/domain/common.ts';
@@ -34,7 +34,49 @@ describe('apontamento parcial (fase 3)', () => {
     await expect(reportOperation(db, second.id, { good: 5 })).rejects.toThrow(/só há 4/);
     await reportOperation(db, second.id, { good: 3, rework: 1 });
     const later = await getOrder(db, order.id);
-    expect(later.operations.find((o) => o.id === second.id)).toMatchObject({ qty_done: 4, qty_rework: 1, qty_remaining: 0, status: 'EM_ANDAMENTO' });
+    // Rework is not produced yet: it waits at the step, which stays open.
+    expect(later.operations.find((o) => o.id === second.id)).toMatchObject({ qty_done: 3, qty_rework: 1, qty_rework_pending: 1, qty_remaining: 0, status: 'EM_ANDAMENTO' });
+  });
+
+  it('retrabalho fica pendente na etapa; o resultado libera as boas e manda o refugo para reposição', async () => {
+    const { db, order } = await component(10);
+    const steps = order.operations.filter((o) => o.process_code !== 'SEPARACAO');
+    const [first, second] = steps;
+    if (!first || !second) throw new Error('roteiro curto');
+
+    await reportOperation(db, first.id, { good: 6, rework: 4 });
+    let now = await getOrder(db, order.id);
+    expect(now.operations.find((o) => o.id === first.id)).toMatchObject({ qty_done: 6, qty_rework_pending: 4, qty_remaining: 0, status: 'EM_ANDAMENTO' });
+    // Only the 6 good pieces reached the next step.
+    expect(now.operations.find((o) => o.id === second.id)).toMatchObject({ qty_input: 6 });
+    // "Concluir" does not swallow pending rework.
+    await expect(finishOperation(db, first.id)).rejects.toThrow(/aguardando retrabalho/);
+    await expect(reportRework(db, first.id, { good: 5 })).rejects.toThrow(/só há 4/);
+    await expect(reportRework(db, first.id, {})).rejects.toThrow(/Informe/);
+
+    await reportRework(db, first.id, { good: 3, notes: 'rebarba' });
+    now = await getOrder(db, order.id);
+    expect(now.operations.find((o) => o.id === first.id)).toMatchObject({ qty_done: 9, qty_rework_pending: 1, status: 'EM_ANDAMENTO' });
+    expect(now.operations.find((o) => o.id === second.id)).toMatchObject({ qty_input: 9 });
+
+    await reportRework(db, first.id, { scrap: 1, notes: 'sem conserto' });
+    now = await getOrder(db, order.id);
+    expect(now.operations.find((o) => o.id === first.id)).toMatchObject({ qty_done: 9, qty_scrap: 1, qty_rework_pending: 0, status: 'CONCLUIDA' });
+    await expect(reportRework(db, first.id, { good: 1 })).rejects.toThrow(/Não há peças aguardando retrabalho/);
+    const replacements = await listReplacements(db, { status: 'PENDENTE' });
+    expect(replacements.map((r) => r.quantity)).toEqual([1]);
+
+    // Each piece counted once: 6 first-pass good, 3 reworked and recovered, 1 lost after rework.
+    const today = todayStamp();
+    const quality = await qualityReport(db, today, today);
+    expect(quality.totals).toMatchObject({ good: 6, rework: 3, scrap: 1 });
+
+    // Everything after the first step is good; the order completes with 9 in stock.
+    const before = await stockOf(db, COMPONENT);
+    for (const step of steps.slice(1)) await reportOperation(db, step.id, { good: 9, storageLocation: 'A-01-01' });
+    const done = await getOrder(db, order.id);
+    expect(done.status).toBe('CONCLUIDA');
+    expect(await stockOf(db, COMPONENT)).toBe(before + 9);
   });
 
   it('conclui a OP com o que sobrou depois do refugo e põe só isso no estoque', async () => {

@@ -147,6 +147,13 @@ export const reportSchema = z.object({
   storageLocation: text(50).nullable().optional(),
 });
 
+export const reworkSchema = z.object({
+  operatorId: optionalId,
+  good: qty,
+  scrap: qty,
+  notes: text(300).nullable().optional(),
+});
+
 export const decisionSchema = z.object({ note: text(500).nullable().optional() });
 export const replacementQuery = z.object({
   status: z.enum(REPLACEMENT_STATUSES).optional(),
@@ -269,6 +276,8 @@ export const sectorSchema = z.object({
 });
 
 export const skillSchema = z.object({ name: text(60).min(1, 'Nome da habilidade obrigatório') });
+
+export const behaviorNoteSchema = z.object({ note: z.string().trim().min(1, 'Escreva a observação.').max(2000) });
 
 export const scoresSchema = z.object({
   scores: z.array(z.object({ skillId: id, score: z.number().int().min(0).max(10).nullable() })).max(100),

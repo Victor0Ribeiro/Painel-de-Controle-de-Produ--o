@@ -105,6 +105,7 @@ function operationRoutes(db: Db): express.Router {
     res.json({ operationId: id, order: await orders.getOrder(db, (await queue.getOperationRef(db, id)).order_id) });
   });
   r.post('/:id/report', report, async (req, res) => { res.json(await exec.reportOperation(db, paramId(req), v.parse(v.reportSchema, req.body ?? {}))); });
+  r.post('/:id/rework', report, async (req, res) => { res.json(await exec.reportRework(db, paramId(req), v.parse(v.reworkSchema, req.body ?? {}))); });
   r.post('/:id/reopen', report, async (req, res) => {
     res.json(await exec.reopenOperation(db, paramId(req), v.parse(v.startSchema, req.body ?? {}).operatorId ?? null));
   });

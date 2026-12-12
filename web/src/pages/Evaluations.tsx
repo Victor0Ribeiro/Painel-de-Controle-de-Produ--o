@@ -1,11 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   groupScore, personAverage, sectorScore, teamScore,
   type EvalPerson, type EvalSector, type EvalSkill, type GroupScore,
 } from '../../../server/domain/evaluation.ts';
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
+import type { BehaviorNote } from '../../../server/domain/people.ts';
 import { attempt, Empty, ErrorBox, PageHeader, useLoad } from '../components/ui.tsx';
+import { fmtDateTime } from '../format.ts';
 
 interface EvaluationData {
   skills: EvalSkill[];
@@ -15,8 +17,25 @@ interface EvaluationData {
 
 const fmtScore = (value: number | null | undefined): string => (value === null || value === undefined ? '—' : value.toFixed(1).replace('.', ','));
 
-/** Skill evaluations (0–10): PPCP/RH see everyone; a sector leader sees and scores their own sector. */
+/**
+ * Skill evaluations (0–10) and behaviour notes. PPCP/RH/TI see and edit everyone; a sector leader
+ * edits their own sector. Everyone else only sees their own scores and notes ("Minha avaliação").
+ */
 export default function Evaluations() {
+  const { me, can } = useAuth();
+  const isEvaluator = can('people.dashboard') || me.ledSectorId !== null;
+  const [view, setView] = useState<'team' | 'me'>(isEvaluator ? 'team' : 'me');
+  const toggle = isEvaluator && (
+    <div className="chips" style={{ marginBottom: 14 }}>
+      <button type="button" className={`chip ${view === 'team' ? 'active' : ''}`} onClick={() => setView('team')}>Equipe</button>
+      <button type="button" className={`chip ${view === 'me' ? 'active' : ''}`} onClick={() => setView('me')}>Minha avaliação</button>
+    </div>
+  );
+  if (view === 'me') return <><MyEvaluation />{toggle}</>;
+  return <TeamEvaluations toggle={toggle} />;
+}
+
+function TeamEvaluations({ toggle }: { toggle: ReactNode }) {
   const { me, can } = useAuth();
   const data = useLoad(() => api.get<EvaluationData>('/evaluations'), 'evaluations');
   const [sectorId, setSectorId] = useState<number | 'all'>('all');
@@ -27,7 +46,8 @@ export default function Evaluations() {
   const skillIds = useMemo(() => skills.map((s) => s.id), [skills]);
   const people = (data.data?.people ?? []).filter((p) => sectorId === 'all' || p.sector_id === sectorId);
   const person = data.data?.people.find((p) => p.id === selected) ?? null;
-  const canScore = (p: EvalPerson) => can('people.evaluate') || (me.ledSectorId !== null && p.sector_id === me.ledSectorId);
+  // Nobody scores themselves; leaders only their own sector (the server checks the same).
+  const canScore = (p: EvalPerson) => p.id !== me.id && (can('people.evaluate') || (me.ledSectorId !== null && p.sector_id === me.ledSectorId));
 
   const saveScore = async (p: EvalPerson, skillId: number, raw: string) => {
     const score = raw === '' ? null : Number(raw);
@@ -38,7 +58,8 @@ export default function Evaluations() {
 
   return (
     <>
-      <PageHeader title="Avaliações" subtitle="Notas de 0 a 10 por habilidade. Compare a pessoa com o time do líder e com o setor." />
+      <PageHeader title="Avaliações" subtitle="Notas de 0 a 10 por habilidade e observações de comportamento. Compare a pessoa com o time do líder e com o setor." />
+      {toggle}
       <ErrorBox error={data.error} />
       {sectors.length > 1 && (
         <div className="chips" style={{ marginBottom: 14 }}>
@@ -80,6 +101,7 @@ export default function Evaluations() {
       </section>
 
       {person && <Comparison person={person} sectors={sectors} people={data.data?.people ?? []} skills={skills} />}
+      {person && <Notes key={person.id} personId={person.id} name={person.name} editable={canScore(person)} />}
     </>
   );
 }
@@ -145,5 +167,80 @@ function Comparison({ person, sectors, people, skills }: { person: EvalPerson; s
         </div>
       ))}
     </section>
+  );
+}
+
+/** Behaviour notes about one person: evaluators add and remove; the person only reads their own. */
+function Notes({ personId, name, editable }: { personId: number; name: string; editable: boolean }) {
+  const notes = useLoad(() => api.get<BehaviorNote[]>(`/people/${personId}/notes`), `notes-${personId}`);
+  const [text, setText] = useState('');
+  const add = async () => {
+    const saved = await attempt(() => api.post<BehaviorNote[]>(`/people/${personId}/notes`, { note: text }), 'Observação registrada');
+    if (saved) { setText(''); notes.reload(); }
+  };
+  const remove = async (id: number) => {
+    if (await attempt(() => api.delete<BehaviorNote[]>(`/behavior-notes/${id}`), 'Observação removida')) notes.reload();
+  };
+  return (
+    <section className="card">
+      <h2>Observações de comportamento · {name}</h2>
+      <ErrorBox error={notes.error} />
+      {editable && (
+        <div className="row" style={{ gap: 8, alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap' }}>
+          <textarea className="input" rows={2} style={{ flex: '1 1 260px' }} maxLength={2000} placeholder="Ex.: chegou no horário a semana toda, ajudou o colega da solda…"
+            value={text} onChange={(e) => setText(e.target.value)} />
+          <button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={() => void add()}>Registrar</button>
+        </div>
+      )}
+      <NoteList notes={notes.data ?? []} onRemove={editable ? remove : undefined} />
+    </section>
+  );
+}
+
+function NoteList({ notes, onRemove }: { notes: BehaviorNote[]; onRemove?: (id: number) => void }) {
+  if (notes.length === 0) return <p className="muted">Nenhuma observação registrada.</p>;
+  return (
+    <ul className="note-list">
+      {notes.map((n) => (
+        <li key={n.id}>
+          <div className="small muted">{fmtDateTime(n.created_at)}{n.author_name ? ` · ${n.author_name}` : ''}</div>
+          <div style={{ whiteSpace: 'pre-wrap' }}>{n.note}</div>
+          {onRemove && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onRemove(n.id)}>Remover</button>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Read-only view of the logged-in person's own scores and notes. */
+function MyEvaluation() {
+  const data = useLoad(() => api.get<{ skills: EvalSkill[]; person: EvalPerson; notes: BehaviorNote[] }>('/evaluations/me'), 'evaluation-me');
+  const skills = data.data?.skills ?? [];
+  const person = data.data?.person;
+  const average = person ? personAverage(person, skills.map((s) => s.id)) : null;
+  return (
+    <>
+      <PageHeader title="Minha avaliação" subtitle="Suas notas por habilidade e as observações do seu líder. Só você vê esta página." />
+      <ErrorBox error={data.error} />
+      <section className="card">
+        <h2>Minhas notas {person && <span className="muted">· média {fmtScore(average)}</span>}</h2>
+        {data.data && skills.length === 0 ? <Empty icon="target">Nenhuma habilidade cadastrada ainda.</Empty> : skills.map((skill) => {
+          const value = person?.scores[skill.id] ?? null;
+          return (
+            <div key={skill.id} className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ flex: '0 0 40%' }}>{skill.name}</span>
+              <div style={{ flex: 1, height: 10, background: 'var(--surface-3)', borderRadius: 5 }} aria-hidden>
+                <div style={{ width: `${(value ?? 0) * 10}%`, height: '100%', background: 'var(--accent)', borderRadius: 5 }} />
+              </div>
+              <span className="mono strong" style={{ width: 36, textAlign: 'right' }}>{value ?? '—'}</span>
+            </div>
+          );
+        })}
+      </section>
+      <section className="card">
+        <h2>Observações</h2>
+        <NoteList notes={data.data?.notes ?? []} />
+      </section>
+    </>
   );
 }

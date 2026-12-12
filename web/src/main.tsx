@@ -47,7 +47,6 @@ type Access = Capability | ((me: Me) => boolean);
 
 interface Screen { to: string; label: string; icon: IconName; access: Access; element: ReactElement; end?: boolean; short?: string }
 
-const canEvaluate = (me: Me) => me.capabilities.includes('people.dashboard') || me.ledSectorId !== null;
 
 /*
  * Each person sees only the screens their roles use. The server checks every request anyway:
@@ -96,7 +95,7 @@ const SCREEN_GROUPS: Array<{ title: string; screens: Screen[] }> = [
       { to: '/indicadores', label: 'Indicadores de qualidade', icon: 'target', access: 'quality.read', element: <Quality /> },
       { to: '/historico', label: 'Histórico', icon: 'history', access: 'reports.read', element: <History /> },
       { to: '/colaboradores', label: 'Colaboradores', icon: 'users', access: 'people.manage', element: <People /> },
-      { to: '/avaliacoes', label: 'Avaliações', icon: 'target', access: canEvaluate, element: <Evaluations /> },
+      { to: '/avaliacoes', label: 'Avaliações', icon: 'target', access: () => true, element: <Evaluations /> },
       { to: '/cadastros', label: 'Postos e máquinas', icon: 'wrench', access: 'resources.write', element: <Registry /> },
     ],
   },
@@ -133,6 +132,19 @@ function Shell() {
   const location = useLocation();
   const { me, can, logout, changeSecret } = useAuth();
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  // Phone menu: the page behind does not scroll while it is open, and Esc closes it.
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    document.body.classList.add('menu-locked');
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => { document.body.classList.remove('menu-locked'); window.removeEventListener('keydown', onKey); };
+  }, [menuOpen]);
+  // On phones the groups are collapsible (the menu is long); the group of the current screen starts open.
+  const activeGroup = SCREEN_GROUPS.find((g) => g.screens.some((s) => (s.end ? location.pathname === s.to : location.pathname.startsWith(s.to) && s.to !== '/')))?.title ?? null;
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const isGroupOpen = (title: string) => openGroups.includes(title) || title === activeGroup;
+  const toggleGroup = (title: string) => setOpenGroups((list) => (isGroupOpen(title) ? list.filter((t) => t !== title) : [...list, title]));
   useEffect(() => applyTheme(theme), [theme]);
 
   const screens = ALL_SCREENS.filter((s) => allowed(me, s.access));
@@ -155,15 +167,20 @@ function Shell() {
   return (
     <div className={`shell ${menuOpen ? 'menu-open' : ''}`}>
       <aside className="sidebar" aria-label="Navegação principal">
-        <div className="sidebar-brand"><Brand /></div>
+        <div className="sidebar-brand">
+          <Brand />
+          <button type="button" className="btn-icon sidebar-close" onClick={() => setMenuOpen(false)} aria-label="Fechar menu"><Icon name="x" size={20} /></button>
+        </div>
         {newOrder && <Link to="/ordens/nova" className="btn btn-primary sidebar-cta"><Icon name="plus" size={16} /> Nova OP</Link>}
         <nav className="sidebar-nav">
           {SCREEN_GROUPS.map((group) => {
             const visible = group.screens.filter((s) => allowed(me, s.access));
             if (visible.length === 0) return null;
             return (
-              <div key={group.title} className="nav-group">
-                <div className="nav-group-title">{group.title}</div>
+              <div key={group.title} className={`nav-group ${isGroupOpen(group.title) ? '' : 'is-collapsed'}`}>
+                <button type="button" className="nav-group-title" onClick={() => toggleGroup(group.title)} aria-expanded={isGroupOpen(group.title)}>
+                  {group.title}<Icon name="chevronDown" size={14} />
+                </button>
                 {visible.map((item) => (
                   <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
                     <Icon name={item.icon} />

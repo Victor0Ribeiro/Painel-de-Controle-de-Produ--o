@@ -37,15 +37,39 @@ export function peopleRoutes(db: Db): express.Router {
   r.post('/people/:id/secret', manage, async (req, res) => {
     res.json(await people.setProvisionalSecret(db, paramId(req), v.parse(v.provisionalSecretSchema, req.body)));
   });
-  r.put('/people/:id/scores', async (req, res) => {
-    const id = paramId(req);
+  /** Who may score or write notes about this person; returns the evaluator's sector scope. */
+  const evaluatorScope = async (res: Response, personId: number): Promise<number | null> => {
     const scope = evaluationScope(res, 'people.evaluate');
-    if (scope !== null && (await people.getPerson(db, id)).sector_id !== scope) {
+    if (personId === currentUser(res).id) throw new AppError(403, 'Ninguém avalia a si mesmo.');
+    if (scope !== null && (await people.getPerson(db, personId)).sector_id !== scope) {
       throw new AppError(403, 'Você só avalia pessoas do setor que lidera.');
     }
+    return scope;
+  };
+
+  r.put('/people/:id/scores', async (req, res) => {
+    const id = paramId(req);
+    const scope = await evaluatorScope(res, id);
     await people.setScores(db, id, v.parse(v.scoresSchema, req.body).scores);
     res.json(await people.evaluationData(db, scope));
   });
+  r.get('/people/:id/notes', async (req, res) => {
+    const id = paramId(req);
+    if (id !== currentUser(res).id) await evaluatorScope(res, id);
+    res.json(await people.listBehaviorNotes(db, id));
+  });
+  r.post('/people/:id/notes', async (req, res) => {
+    const id = paramId(req);
+    await evaluatorScope(res, id);
+    res.status(201).json(await people.addBehaviorNote(db, id, v.parse(v.behaviorNoteSchema, req.body).note, currentUser(res).id));
+  });
+  r.delete('/behavior-notes/:id', async (req, res) => {
+    const note = await people.getBehaviorNote(db, paramId(req));
+    await evaluatorScope(res, note.operator_id);
+    res.json(await people.deleteBehaviorNote(db, note.id));
+  });
+  /** Anyone logged in: their own scores and notes, read-only. */
+  r.get('/evaluations/me', async (_req, res) => { res.json(await people.ownEvaluation(db, currentUser(res).id)); });
 
   r.get('/sectors', async (_req, res) => { res.json(await people.listSectors(db)); });
   r.post('/sectors', manage, async (req, res) => { res.status(201).json(await people.createSector(db, v.parse(v.sectorSchema, req.body))); });
