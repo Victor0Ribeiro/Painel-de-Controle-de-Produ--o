@@ -11,6 +11,7 @@ import { REPLACEMENT_STATUSES } from './domain/quality.ts';
 import { SALES_STATUSES } from './domain/sales.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ADJUSTMENT_REASONS, ADJUSTMENT_STATUSES, RECEIPT_STATUSES } from './domain/supply-types.ts';
+import { LOCATION_KINDS, MOVEMENT_TYPES } from './domain/inventory-types.ts';
 import { ROLES } from './permissions.ts';
 
 const id = z.coerce.number().int().positive();
@@ -163,6 +164,7 @@ export const reworkSchema = z.object({
   scrap: qty,
   notes: text(300).nullable().optional(),
   scrapReasonId: optionalId,
+  storageLocation: text(50).nullable().optional(),
 }).refine((r) => !(r.scrap ?? 0) || r.scrapReasonId != null, { message: 'Escolha o motivo do refugo.', path: ['scrapReasonId'] });
 
 export const defectReasonSchema = z.object({
@@ -221,6 +223,7 @@ export const receiptSchema = z.object({
 export const receiptCheckSchema = z.object({
   lines: z.array(z.object({ lineId: id, checkedQty: z.coerce.number().nonnegative().max(1_000_000) })).min(1).max(200),
   notes: text(500).nullable().optional(),
+  locationCode: text(30).nullable().optional(),
 });
 export const receiptCancelSchema = z.object({ reason: text(300).min(1, 'Informe o motivo do cancelamento') });
 export const receiptStatusQuery = z.enum(RECEIPT_STATUSES).optional();
@@ -230,6 +233,8 @@ export const adjustmentSchema = z.object({
   countedQty: z.coerce.number().nonnegative('A contagem não pode ser negativa').max(100_000_000),
   reason: z.enum(ADJUSTMENT_REASONS),
   notes: text(500).min(1, 'Explique o motivo do ajuste'),
+  plateCode: text(20).nullable().optional(),
+  locationCode: text(30).nullable().optional(),
 });
 export const adjustmentQuery = z.object({
   status: z.enum(ADJUSTMENT_STATUSES).optional(),
@@ -256,7 +261,7 @@ export const shipSchema = z.object({
 export const periodQuery = z.object({ from: date, to: date });
 
 /** Picking is all-or-nothing: the full required quantity is picked or the pick is undone. */
-export const pickSchema = z.object({ picked: z.boolean(), operatorId: optionalId });
+export const pickSchema = z.object({ picked: z.boolean(), operatorId: optionalId, plateCode: text(20).nullable().optional() });
 export const pickAllSchema = z.object({ operatorId: optionalId, operationId: optionalId });
 
 export const reorderSchema = z.object({ operationIds: z.array(id).max(500) });
@@ -462,3 +467,57 @@ export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const field = issue?.path.join('.') ?? '';
   throw badRequest(field ? `${field}: ${issue?.message}` : (issue?.message ?? 'Dados inválidos'));
 }
+
+/* ---------- locations, license plates and movements ---------- */
+
+const qtyPositive = z.coerce.number().positive('Informe uma quantidade maior que zero').max(100_000_000);
+const plateCode = text(20).min(1, 'Informe a placa');
+const locationCode = text(30).min(1, 'Informe o endereço');
+
+export const locationSchema = z.object({
+  code: text(30).min(2, 'Informe o código do endereço'),
+  name: text(80).min(1, 'Dê um nome ao endereço'),
+  kind: z.enum(LOCATION_KINDS),
+  processId: optionalId,
+  workstationId: optionalId,
+  blocked: z.boolean().optional(),
+});
+export const locationUpdateSchema = z.object({
+  name: text(80).optional(),
+  processId: optionalId,
+  workstationId: optionalId,
+  blocked: z.boolean().optional(),
+  active: z.boolean().optional(),
+});
+export const locationQuery = z.object({
+  kind: z.enum(LOCATION_KINDS).optional(),
+  q: text(60).optional(),
+  all: z.enum(['1']).optional(),
+});
+export const locationIdsQuery = z.object({
+  ids: z.string().max(3000).regex(/^\d+(,\d+)*$/, 'Lista de endereços inválida'),
+});
+export const plateQuery = z.object({
+  item: id.optional(),
+  q: text(60).optional(),
+  closed: z.enum(['1']).optional(),
+});
+export const plateTransferSchema = z.object({ toLocation: locationCode, qty: qtyPositive.nullable().optional() });
+export const plateSplitSchema = z.object({ qty: qtyPositive });
+export const addressLooseSchema = z.object({ itemId: id, qty: qtyPositive, locationCode, note: text(300).nullable().optional() });
+export const platesForLabelsQuery = z.object({
+  codes: z.string().max(3600).regex(/^\d{11}(,\d{11})*$/, 'Lista de placas inválida'),
+});
+export const movementQuery = z.object({
+  item: id.optional(),
+  q: text(60).optional(),
+  plate: plateCode.optional(),
+  location: text(30).optional(),
+  type: z.enum(MOVEMENT_TYPES).optional(),
+  order: id.optional(),
+  from: date.optional(),
+  to: date.optional(),
+  limit: z.coerce.number().int().min(1).max(2000).optional(),
+  offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
+});
+export const stepCodeParam = z.string().regex(/^\d{14}$/, 'O código da etapa tem 14 dígitos.');

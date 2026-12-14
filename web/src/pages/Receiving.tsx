@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import type { ReceivableOrder, Receipt, ReceiptDetail, ReceiptStatus } from '../../../server/domain/supply-types.ts';
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { Icon } from '../components/icons.tsx';
+import { LocationPicker } from '../components/LocationPicker.tsx';
 import { attempt, Empty, ErrorBox, Field, Modal, PageHeader, StatusBadge, Tabs, useLoad } from '../components/ui.tsx';
 import { fmtDate, fmtDateTime, fmtQty, today } from '../format.ts';
 
@@ -139,6 +141,7 @@ function ReceiptModal({ id, writable, onClose }: { id: number; writable: boolean
   const receipt = useLoad(() => api.get<ReceiptDetail>(`/receipts/${id}`), `receipt-${id}`);
   const [counted, setCounted] = useState<Record<number, string>>({});
   const [notes, setNotes] = useState('');
+  const [location, setLocation] = useState('RECEBIMENTO');
   const [cancelReason, setCancelReason] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const r = receipt.data;
@@ -152,7 +155,8 @@ function ReceiptModal({ id, writable, onClose }: { id: number; writable: boolean
     setBusy(true);
     const done = await attempt(() => api.post<ReceiptDetail>(`/receipts/${id}/check`, {
       lines: r.lines.map((l) => ({ lineId: l.id, checkedQty: value(l.id, l.invoice_qty) })), notes: notes.trim() || null,
-    }), 'Conferido: entrou no estoque');
+      locationCode: location,
+    }), `Conferido: entrou no estoque em ${location}, uma placa por item`);
     setBusy(false);
     if (done) receipt.setData(done);
   };
@@ -190,9 +194,17 @@ function ReceiptModal({ id, writable, onClose }: { id: number; writable: boolean
           {r.status !== 'AGUARDANDO_CONFERENCIA' && (
             <p className="muted small">{r.status === 'RECEBIDA' ? 'Conferida' : 'Cancelada'} {fmtDateTime(r.checked_at)}{r.checked_by_name ? ` por ${r.checked_by_name}` : ''}{r.check_notes ? ` · ${r.check_notes}` : ''}</p>
           )}
+          {r.plates.length > 0 && (
+            <div className="warn-box" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Icon name="tag" size={16} />
+              <span className="grow">Placas criadas: {r.plates.map((p) => <Link key={p.code} className="mono" to={`/placas/${p.code}`} style={{ marginRight: 8 }}>{p.code} ({p.item_code} · {fmtQty(p.qty)} em {p.location_code})</Link>)}</span>
+              <a className="btn btn-primary btn-sm" href={`/placas/imprimir?codes=${r.plates.map((p) => p.code).join(',')}`} target="_blank" rel="noreferrer"><Icon name="printer" size={14} /> Imprimir etiquetas</a>
+            </div>
+          )}
           {waiting && writable && (
             <>
               {over && <p className="error-box">Conferido maior que a nota: lance outra nota para o que veio a mais.</p>}
+              <LocationPicker value={location} onChange={setLocation} label="Onde o material fica" hint="Cada item vira uma placa de licença neste endereço (etiqueta para imprimir)" />
               <Field label={short ? 'Divergência (obrigatório: chegou menos que a nota)' : 'Observação da conferência (opcional)'}>
                 <input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={short ? 'Ex.: 2 barras amassadas, voltaram com o motorista' : ''} />
               </Field>
@@ -203,7 +215,7 @@ function ReceiptModal({ id, writable, onClose }: { id: number; writable: boolean
                 {cancelReason === null
                   ? <button type="button" className="btn btn-danger" onClick={() => setCancelReason('')}>Cancelar nota</button>
                   : <button type="button" className="btn btn-danger" disabled={!cancelReason.trim() || busy} onClick={() => void cancel()}>Confirmar cancelamento</button>}
-                <button type="button" className="btn btn-ok" disabled={busy || over || (short && !notes.trim())} onClick={() => void confirm()}><Icon name="check" size={16} /> Conferido: dar entrada</button>
+                <button type="button" className="btn btn-ok" disabled={busy || over || !location || (short && !notes.trim())} onClick={() => void confirm()}><Icon name="check" size={16} /> Conferido: dar entrada</button>
               </div>
             </>
           )}

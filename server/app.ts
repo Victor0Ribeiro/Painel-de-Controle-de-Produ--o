@@ -20,6 +20,7 @@ import { qualityRoutes } from './quality-routes.ts';
 import { floorRoutes } from './floor-routes.ts';
 import { maintenanceRoutes } from './maintenance-routes.ts';
 import { supplyRoutes } from './supply-routes.ts';
+import { inventoryRoutes } from './inventory-routes.ts';
 import { salesRoutes } from './sales-routes.ts';
 import { SECURITY_HEADERS } from './csp.ts';
 import { pushFromEnv, type PushService } from './domain/push.ts';
@@ -263,6 +264,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api', salesRoutes(db));
   app.use('/api', qualityRoutes(db));
   app.use('/api', supplyRoutes(db));
+  app.use('/api', inventoryRoutes(db));
   app.use('/api', floorRoutes(db));
   app.use('/api', maintenanceRoutes(db, storage, options.push ?? pushFromEnv()));
   app.use('/api', resourceRoutes(db));

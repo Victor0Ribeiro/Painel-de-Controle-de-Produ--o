@@ -5,6 +5,7 @@ import { api } from '../api.ts';
 import { Icon } from '../components/icons.tsx';
 import { ErrorBox, Loading, useLoad } from '../components/ui.tsx';
 import { Qr, stepLink } from '../components/Qr.tsx';
+import { groupCode } from '../../../server/domain/codes.ts';
 import { FINISH_LABEL, fmtDate, fmtDateTime, fmtQty, ORIGIN_LABEL, PRIORITY_LABEL } from '../format.ts';
 
 /**
@@ -78,7 +79,7 @@ function Sheet({ order }: { order: OrderDetail }) {
                   </div>
                   {op.instructions && <div className="small"><em>{op.instructions}</em></div>}
                 </div>
-                <div className="print-step-qr"><Qr value={stepLink(op.id)} size={74} title={`Apontar ${op.process_name}`} /><div className="tiny">etapa {op.id}</div></div>
+                <div className="print-step-qr"><Qr value={stepLink(op.qr_code)} size={74} title={`Apontar ${op.process_name}`} /><div className="tiny mono">{groupCode(op.qr_code)}</div></div>
               </div>
               {materials.length > 0 && <MaterialTable materials={materials} />}
               <table className="print-boxes">
@@ -88,7 +89,7 @@ function Sheet({ order }: { order: OrderDetail }) {
             </section>
           );
         })}
-        <p style={{ marginTop: 12 }}>Endereço final: {order.storage_location ?? '____________________'}</p>
+        <p style={{ marginTop: 12 }}>Endereço final (cadastrado, ex.: M01_A): {order.storage_location ?? '____________________'}</p>
       </article>
       {order.drawings.length > 0 && (
         <article className="print-sheet print-drawings">

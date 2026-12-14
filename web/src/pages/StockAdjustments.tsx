@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { classifyScan } from '../../../server/domain/codes.ts';
+import type { PlateDetail } from '../../../server/domain/inventory-types.ts';
 import type { StockDetail } from '../../../server/domain/stock.ts';
 import {
   ADJUSTMENT_REASON_LABEL, ADJUSTMENT_REASONS, type AdjustmentReason, type AdjustmentStatus, type StockAdjustment,
@@ -7,7 +9,8 @@ import {
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { Icon } from '../components/icons.tsx';
-import { attempt, Empty, ErrorBox, Field, ItemSearch, Modal, PageHeader, StatusBadge, Tabs, useLoad } from '../components/ui.tsx';
+import { LocationPicker, ScanDialog } from '../components/LocationPicker.tsx';
+import { attempt, Empty, ErrorBox, Field, ItemSearch, Modal, PageHeader, StatusBadge, Tabs, toast, useLoad } from '../components/ui.tsx';
 import { fmtDateTime, fmtQty } from '../format.ts';
 
 type Filter = AdjustmentStatus | 'TODOS';
@@ -24,11 +27,12 @@ export default function StockAdjustments() {
   const decider = can('stock.adjust.decide');
   const [params, setParams] = useSearchParams();
   const preset = Number(params.get('item')) || null;
+  const presetPlate = params.get('placa');
   const [filter, setFilter] = useState<Filter>('PENDENTE');
   const list = useLoad(() => api.get<StockAdjustment[]>(`/stock-adjustments${filter === 'TODOS' ? '' : `?status=${filter}`}`), `adj-${filter}`, { keep: true });
-  const [creating, setCreating] = useState(preset !== null);
+  const [creating, setCreating] = useState(preset !== null || presetPlate !== null);
   const [deciding, setDeciding] = useState<StockAdjustment | null>(null);
-  const close = () => { setCreating(false); if (preset) setParams({}, { replace: true }); };
+  const close = () => { setCreating(false); if (preset || presetPlate) setParams({}, { replace: true }); };
 
   return (
     <>
@@ -52,7 +56,10 @@ export default function StockAdjustments() {
                 {list.data?.map((a) => (
                   <tr key={a.id}>
                     <td className="mono strong nowrap">{a.number}</td>
-                    <td><span className="mono strong">{a.item_code}</span> {a.item_description}</td>
+                    <td>
+                      <span className="mono strong">{a.item_code}</span> {a.item_description}
+                      {(a.plate_code || a.location_code) && <div className="muted small">{a.plate_code ? <>placa <Link className="mono" to={`/placas/${a.plate_code}`}>{a.plate_code}</Link></> : <>endereço <span className="mono">{a.location_code}</span></>}</div>}
+                    </td>
                     <td className="num nowrap">{fmtQty(a.system_qty)} {a.unit}</td>
                     <td className="num nowrap">{fmtQty(a.counted_qty)} {a.unit}</td>
                     <td className={`num nowrap strong ${a.difference < 0 ? 'qty-short' : ''}`}>{signed(a.difference)}</td>
@@ -71,14 +78,18 @@ export default function StockAdjustments() {
           </div>
         )}
       </section>
-      {creating && <RequestModal presetId={preset} onClose={close} onDone={() => { close(); setFilter('PENDENTE'); list.reload(); }} />}
+      {creating && <RequestModal presetId={preset} presetPlate={presetPlate} onClose={close} onDone={() => { close(); setFilter('PENDENTE'); list.reload(); }} />}
       {deciding && <DecideModal adjustment={deciding} onClose={() => setDeciding(null)} onDone={() => { setDeciding(null); list.reload(); }} />}
     </>
   );
 }
 
-function RequestModal({ presetId, onClose, onDone }: { presetId: number | null; onClose: () => void; onDone: () => void }) {
+function RequestModal({ presetId, presetPlate, onClose, onDone }: { presetId: number | null; presetPlate: string | null; onClose: () => void; onDone: () => void }) {
   const [item, setItem] = useState<Picked | null>(null);
+  const [plate, setPlate] = useState<PlateDetail | null>(null);
+  const [plateInput, setPlateInput] = useState(presetPlate ?? '');
+  const [scanning, setScanning] = useState(false);
+  const [location, setLocation] = useState('');
   const [counted, setCounted] = useState('');
   const [reason, setReason] = useState<AdjustmentReason>('INVENTARIO');
   const [notes, setNotes] = useState('');
@@ -87,14 +98,31 @@ function RequestModal({ presetId, onClose, onDone }: { presetId: number | null; 
     if (!presetId) return;
     api.get<StockDetail>(`/stock/${presetId}`).then((s) => setItem(s), () => undefined);
   }, [presetId]);
+  const loadPlate = async (text: string) => {
+    const scan = classifyScan(text);
+    if (scan.kind !== 'plate') { toast(scan.kind === 'invalid' ? scan.reason : 'Este código não é de uma placa.', 'error'); return; }
+    setScanning(false);
+    const found = await attempt(() => api.get<PlateDetail>(`/plates/${scan.code}`));
+    if (!found) return;
+    if (found.status !== 'ATIVA') { toast(`A placa ${found.code} está encerrada.`, 'error'); return; }
+    setPlate(found);
+    setPlateInput(found.code);
+    const s = await attempt(() => api.get<StockDetail>(`/stock/${found.item_id}`));
+    if (s) setItem(s);
+  };
+  useEffect(() => { if (presetPlate) void loadPlate(presetPlate); }, [presetPlate]); // eslint-disable-line react-hooks/exhaustive-deps
+  const system = plate ? plate.qty : item?.stock ?? 0;
 
   const value = num(counted);
   const validCount = counted.trim() !== '' && Number.isFinite(value) && value >= 0;
-  const difference = item && validCount ? value - item.stock : 0;
+  const difference = item && validCount ? value - system : 0;
   const save = async () => {
     if (!item) return;
     setBusy(true);
-    const created = await attempt(() => api.post('/stock-adjustments', { itemId: item.id, countedQty: value, reason, notes: notes.trim() }), 'Pedido de ajuste enviado para Compras/PPCP');
+    const created = await attempt(() => api.post('/stock-adjustments', {
+      itemId: item.id, countedQty: value, reason, notes: notes.trim(),
+      plateCode: plate?.code ?? null, locationCode: !plate && difference > 0 && location ? location : null,
+    }), 'Pedido de ajuste enviado para Compras/PPCP');
     setBusy(false);
     if (created) onDone();
   };
@@ -104,13 +132,23 @@ function RequestModal({ presetId, onClose, onDone }: { presetId: number | null; 
       {item ? (
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div><span className="mono strong">{item.code}</span> {item.description}</div>
-          <button type="button" className="btn btn-sm" onClick={() => setItem(null)}>Trocar item</button>
+          <button type="button" className="btn btn-sm" onClick={() => { setItem(null); setPlate(null); setPlateInput(''); }}>Trocar</button>
         </div>
       ) : <ItemSearch autoFocus onSelect={(i) => setItem(i)} />}
+      <Field label="Placa de licença (opcional)" hint="Contou uma placa? Leia ou digite: o ajuste corrige só ela">
+        <div className="input-with-action">
+          <input className="input mono" inputMode="numeric" placeholder="11 dígitos" value={plateInput}
+            onChange={(e) => { setPlateInput(e.target.value.replace(/\D/g, '')); setPlate(null); }}
+            onBlur={() => { if (plateInput.length === 11 && plate?.code !== plateInput) void loadPlate(plateInput); }} />
+          <button type="button" className="btn" onClick={() => setScanning(true)}><Icon name="qr" size={16} /> Ler</button>
+        </div>
+      </Field>
+      {plate && <p className="muted small" style={{ marginTop: -6 }}>Placa <span className="mono">{plate.code}</span> em <strong>{plate.location_code}</strong>: {fmtQty(plate.qty)} {plate.unit}</p>}
+      {scanning && <ScanDialog title="Ler a placa" onText={(t) => void loadPlate(t)} onClose={() => setScanning(false)} />}
       {item && (
         <>
           <div className="form-grid" style={{ marginTop: 14 }}>
-            <Field label="Consta no sistema"><input className="input num" readOnly value={`${fmtQty(item.stock)} ${item.unit}`} /></Field>
+            <Field label={plate ? 'Consta na placa' : 'Consta no sistema'}><input className="input num" readOnly value={`${fmtQty(system)} ${item.unit}`} /></Field>
             <Field label="Contado no físico"><input className="input num" inputMode="decimal" autoFocus value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="0" /></Field>
             <Field label="Diferença"><input className={`input num ${difference < 0 ? 'qty-short' : ''}`} readOnly value={validCount ? `${signed(difference)} ${item.unit}` : '—'} /></Field>
           </div>
@@ -120,6 +158,7 @@ function RequestModal({ presetId, onClose, onDone }: { presetId: number | null; 
             </select>
           </Field>
           <Field label="Explique o que aconteceu"><textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: contagem do inventário de sexta, 3 chapas empenadas descartadas" /></Field>
+          {!plate && difference > 0 && <LocationPicker value={location} onChange={setLocation} label="Onde está o que sobrou (opcional)" hint="Com endereço, a sobra vira uma placa ao aprovar; sem, fica como saldo sem endereço" />}
           {validCount && difference === 0 && <p className="muted small">A contagem bate com o sistema: não há o que ajustar.</p>}
         </>
       )}

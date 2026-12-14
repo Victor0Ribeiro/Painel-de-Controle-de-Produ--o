@@ -3,6 +3,7 @@ import { currentActor } from '../context.ts';
 import { all, badRequest, conflict, insert, notFound, nowStamp, one, run, tx } from './common.ts';
 import { nextDocNumber } from './purchasing.ts';
 import { SALES_COMMITTED } from './stock.ts';
+import { takeStock } from './inventory.ts';
 
 /*
  * Shipping (phase 6): an approved sales order leaves with what is held for it (reserved at approval plus what its
@@ -72,8 +73,11 @@ export function shipSalesOrder(db: Db, input: ShipInput): Promise<Shipment> {
       if (entry.quantity > line.ready + 1e-9) {
         throw badRequest(`${line.item_code}: há ${line.ready} ${line.unit} prontos para este pedido; aguarde a produção do restante.`);
       }
-      const taken = await all<{ stock: number }>(t, 'UPDATE mrp.items SET stock = stock - ? WHERE id = ? AND stock >= ? RETURNING stock', entry.quantity, line.item_id, entry.quantity);
-      if (taken.length === 0) throw conflict(`Estoque de ${line.item_code} insuficiente para expedir.`);
+      // Plates at EXPEDICAO go first, then the oldest plates, then stock without address.
+      await takeStock(t, {
+        itemId: line.item_id, qty: entry.quantity, type: 'EXPEDICAO', preferLocationCode: 'EXPEDICAO',
+        refs: { salesOrderId: input.salesOrderId, shipmentId: id, note: order.number },
+      });
       await run(t, 'UPDATE mrp.sales_order_lines SET shipped_qty = shipped_qty + ? WHERE id = ?', entry.quantity, entry.lineId);
       await run(t, 'INSERT INTO mrp.shipment_lines (shipment_id, sales_order_line_id, quantity) VALUES (?, ?, ?)', id, entry.lineId, entry.quantity);
     }

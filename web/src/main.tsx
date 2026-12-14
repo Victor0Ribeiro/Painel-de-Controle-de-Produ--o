@@ -73,6 +73,13 @@ const TvPanel = screen(() => import('./pages/TvPanel.tsx'));
 const Receiving = screen(() => import('./pages/Receiving.tsx'));
 const StockAdjustments = screen(() => import('./pages/StockAdjustments.tsx'));
 const Capacity = screen(() => import('./pages/Capacity.tsx'));
+const Locations = screen(() => import('./pages/Locations.tsx'));
+const LocationDetail = screen(() => import('./pages/Locations.tsx').then((m) => ({ default: m.LocationDetailPage })));
+const Plates = screen(() => import('./pages/Plates.tsx'));
+const PlateDetail = screen(() => import('./pages/Plates.tsx').then((m) => ({ default: m.PlateDetailPage })));
+const Movements = screen(() => import('./pages/Movements.tsx'));
+const PlateLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.PlateLabels })));
+const LocationLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.LocationLabels })));
 
 const Loading = () => <p className="empty">Carregando…</p>;
 
@@ -86,6 +93,9 @@ const SCREEN_ELEMENTS: Record<string, ReactElement> = {
   '/recebimento': <Receiving />,
   '/estoque': <Stock />,
   '/estoque/ajustes': <StockAdjustments />,
+  '/placas': <Plates />,
+  '/enderecos': <Locations />,
+  '/movimentacoes': <Movements />,
   '/fornecedores': <Suppliers />,
   '/ordens': <Orders />,
   '/carga': <Capacity />,
@@ -182,13 +192,15 @@ function Shell() {
     return <Suspense fallback={<Loading />}><TvPanel /></Suspense>;
   }
 
-  if (location.pathname.endsWith('/imprimir')) {
+  if (location.pathname.endsWith('/imprimir') || location.pathname.endsWith('/etiqueta')) {
     return (
       <Suspense fallback={<Loading />}>
       <Routes>
         <Route path="/ordens/imprimir" element={<OrderPrint />} />
         <Route path="/ordens/:id/imprimir" element={<OrderPrint />} />
         <Route path="/ordens/:id/etiqueta" element={<OrderLabel />} />
+        <Route path="/placas/imprimir" element={<PlateLabels />} />
+        <Route path="/enderecos/imprimir" element={<LocationLabels />} />
       </Routes>
       </Suspense>
     );
@@ -273,7 +285,9 @@ function Shell() {
             {screens.map((s) => <Route key={s.to} path={s.to} element={SCREEN_ELEMENTS[s.to]} />)}
             {newOrder && <Route path="/ordens/nova" element={<OrderNew />} />}
             {can('orders.read') && <Route path="/ordens/:id" element={<OrderDetail />} />}
-            {can('production.report') && <Route path="/apontar/:id" element={<Report />} />}
+            {can('production.report') && <Route path="/apontar/:code" element={<Report />} />}
+            {can('stock.read') && <Route path="/placas/:code" element={<PlateDetail />} />}
+            {can('stock.read') && <Route path="/enderecos/:code" element={<LocationDetail />} />}
             {can('sales.write') && <Route path="/pedidos/novo" element={<SalesOrderEdit />} />}
             {can('sales.read') && <Route path="/pedidos/:id" element={<SalesOrderEdit />} />}
             {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}

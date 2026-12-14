@@ -52,7 +52,9 @@ export default function OrderDetail() {
           <>
             <ExportMenu ids={[order.id]} />
             <Link className="btn" to={`/ordens/${order.id}/imprimir`} target="_blank"><Icon name="printer" size={16} /> Imprimir</Link>
-            {order.status === 'CONCLUIDA' && <Link className="btn" to={`/ordens/${order.id}/etiqueta`} target="_blank"><Icon name="printer" size={16} /> Etiqueta</Link>}
+            {order.plates.some((p) => p.status === 'ATIVA') && (
+              <a className="btn" href={`/placas/imprimir?codes=${order.plates.filter((p) => p.status === 'ATIVA').map((p) => p.code).join(',')}`} target="_blank" rel="noreferrer"><Icon name="tag" size={16} /> Etiqueta da placa</a>
+            )}
             {!closed && <MoreMenu onEdit={() => setDialog('editar')} onCancel={() => setDialog('cancelar')} />}
           </>
         }
@@ -67,7 +69,12 @@ export default function OrderDetail() {
             : ORIGIN_LABEL[order.origin] ?? order.origin}{order.customer_name ? <span className="muted"> · {order.customer_name}</span> : null}</div></div>
           <div><div className="fact-label"><Icon name="clock" size={14} /> Emitida</div><div className="fact-value">{fmtDateTime(order.created_at)}</div></div>
           <div><div className="fact-label"><Icon name="check" size={14} /> Progresso</div><div style={{ marginTop: 6 }}><Progress done={order.ops_done} total={order.ops_total} /></div></div>
-          {order.storage_location && <div><div className="fact-label"><Icon name="pin" size={14} /> Endereço</div><div className="fact-value mono">{order.storage_location}</div></div>}
+          {order.storage_location && <div><div className="fact-label"><Icon name="pin" size={14} /> Endereço</div><div className="fact-value mono"><Link to={`/enderecos/${order.storage_location}`}>{order.storage_location}</Link></div></div>}
+          {order.plates.length > 0 && (
+            <div><div className="fact-label"><Icon name="tag" size={14} /> Placas</div><div className="fact-value">
+              {order.plates.map((p) => <div key={p.code} className="small"><Link className="mono" to={`/placas/${p.code}`}>{p.code}</Link> · {fmtQty(p.qty)} em {p.location_code}{p.status !== 'ATIVA' ? ' (encerrada)' : ''}</div>)}
+            </div></div>
+          )}
         </div>
         <NextAction order={order} onStart={start} onReport={report} onOpen={setOpenStepId} />
         {(order.parent_number || order.notes) && (

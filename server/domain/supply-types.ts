@@ -87,7 +87,11 @@ export interface Receipt {
   lines_count: number;
 }
 
-export interface ReceiptDetail extends Receipt { lines: ReceiptLine[] }
+export interface ReceiptDetail extends Receipt {
+  lines: ReceiptLine[];
+  /** License plates created at the check (one per line), to print the labels. */
+  plates: Array<{ code: string; item_code: string; item_description: string; unit: string; qty: number; location_code: string }>;
+}
 
 /** An OC that can still receive goods, with what is left of each line (minus notes waiting for the check). */
 export interface ReceivableOrder {
@@ -139,4 +143,8 @@ export interface StockAdjustment {
   decision_note: string | null;
   stock_before: number | null;
   stock_after: number | null;
+  /** Adjustment of one plate (system_qty is then the plate's quantity). */
+  plate_code: string | null;
+  /** Where found stock is put (a new plate); without it, it stays without address. */
+  location_code: string | null;
 }

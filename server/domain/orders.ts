@@ -3,6 +3,7 @@ import { all, badRequest, conflict, insert, lockOrder, logEvent, notFound, nowSt
 import { orderDrawings, snapshotOrderDrawings, type OrderDrawing } from './drawings.ts';
 import { getBom, getItemRow, getRouting, MANUFACTURED_TYPES, type Item } from './items.ts';
 import { assignOperation, type AssignmentInput } from './queue.ts';
+import { unpickMaterial } from './inventory.ts';
 
 export const ORDER_STATUSES = ['ABERTA', 'EM_SEPARACAO', 'EM_PRODUCAO', 'CONCLUIDA', 'CANCELADA'] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -66,6 +67,10 @@ export interface CreateOrderInput {
 export interface OrderOperation {
   id: number;
   seq: number;
+  /** 14 random digits printed in the step QR (the URL is /apontar/<qr_code>). */
+  qr_code: string;
+  /** Last production step: its good pieces need a storage location. */
+  is_last: boolean;
   process_id: number;
   process_code: string;
   process_name: string;
@@ -143,6 +148,10 @@ export interface OrderMaterial {
   operation_id: number | null;
   operation_seq: number | null;
   operation_name: string | null;
+  /** Consumed when its step started (left the entry of the step). */
+  consumed_qty: number;
+  /** Consumption location (entry of the step) where the picked material waits. */
+  staged_location_code: string | null;
 }
 
 export interface OrderRow {
@@ -186,6 +195,8 @@ export interface OrderDetail extends OrderRow {
   children: OrderRow[];
   /** Drawing revisions current when the order was created. */
   drawings: OrderDrawing[];
+  /** License plates of the finished goods of this order (and the plates split from them). */
+  plates: Array<{ code: string; qty: number; initial_qty: number; status: string; location_code: string }>;
   events: Array<{ id: number; type: string; message: string; created_at: string; operator_name: string | null; actor: string | null }>;
 }
 
@@ -410,7 +421,7 @@ export async function getOrderRow(db: Db, id: number): Promise<OrderRow> {
 }
 
 type OperatorOfStep = OrderOperation['operators'][number] & { operation_id: number };
-type BaseOperation = Omit<OrderOperation, 'operators' | 'waiting_for' | 'missing_materials' | 'qty_input' | 'qty_remaining'>;
+type BaseOperation = Omit<OrderOperation, 'operators' | 'waiting_for' | 'missing_materials' | 'qty_input' | 'qty_remaining' | 'is_last'>;
 
 /** Same rules as operationGate, computed from rows already loaded (no extra round trips). */
 function gateFromRows(op: BaseOperation, ops: readonly BaseOperation[], materials: readonly OrderMaterial[]): OperationGate {
@@ -429,7 +440,7 @@ async function getOperations(db: Db, orderId: number, quantity: number, material
   const [ops, people] = await Promise.all([
     all<BaseOperation>(
       db,
-      `SELECT op.id, op.seq, op.process_id, p.code AS process_code, p.name AS process_name,
+      `SELECT op.id, op.seq, op.qr_code, op.process_id, p.code AS process_code, p.name AS process_name,
               op.workstation_id, w.name AS workstation_name, op.status, op.qty_done, op.qty_rework, op.qty_rework_pending, op.qty_scrap, op.std_minutes,
               op.instructions, op.started_at, op.finished_at
        FROM mrp.order_operations op JOIN mrp.processes p ON p.id = op.process_id
@@ -447,6 +458,7 @@ async function getOperations(db: Db, orderId: number, quantity: number, material
     ),
   ]);
   const result: OrderOperation[] = [];
+  const lastId = ops.filter((op) => op.process_code !== 'SEPARACAO').at(-1)?.id ?? null;
   let input = quantity;
   for (const op of ops) {
     const isSeparation = op.process_code === 'SEPARACAO';
@@ -454,23 +466,24 @@ async function getOperations(db: Db, orderId: number, quantity: number, material
     const qty_remaining = isSeparation ? 0 : round(Math.max(input - op.qty_done - op.qty_scrap - op.qty_rework_pending, 0));
     if (!isSeparation) input = op.qty_done;
     const operators = people.filter((p) => p.operation_id === op.id).map(({ operation_id: _, ...rest }) => rest);
-    result.push({ ...op, ...gateFromRows(op, ops, materials), operators, qty_input, qty_remaining });
+    result.push({ ...op, ...gateFromRows(op, ops, materials), operators, qty_input, qty_remaining, is_last: op.id === lastId });
   }
   return result;
 }
 
 export async function getOrder(db: Db, id: number): Promise<OrderDetail> {
   // Independent reads run in parallel: on a remote database each one costs a network round trip.
-  const [row, materials, events, children, drawings] = await Promise.all([
+  const [row, materials, events, children, drawings, plates] = await Promise.all([
     getOrderRow(db, id),
     all<OrderMaterial>(
       db,
       `SELECT m.id, m.item_id, i.code, i.description, i.unit, i.stock, m.qty_per_unit, m.qty_required, m.qty_picked,
               opr.name AS picked_by_name, m.picked_at,
-              m.operation_id, oo.seq AS operation_seq, p.name AS operation_name
+              m.operation_id, oo.seq AS operation_seq, p.name AS operation_name, m.consumed_qty, sl.code AS staged_location_code
        FROM mrp.order_materials m JOIN mrp.items i ON i.id = m.item_id LEFT JOIN mrp.operators opr ON opr.id = m.picked_by
        LEFT JOIN mrp.order_operations oo ON oo.id = m.operation_id
        LEFT JOIN mrp.processes p ON p.id = oo.process_id
+       LEFT JOIN mrp.locations sl ON sl.id = m.staged_location_id
        WHERE m.order_id = ? ORDER BY COALESCE(oo.seq, 0), m.id`,
       id,
     ),
@@ -483,9 +496,15 @@ export async function getOrder(db: Db, id: number): Promise<OrderDetail> {
     ),
     listOrders(db, { parentId: id }),
     orderDrawings(db, id),
+    all<OrderDetail['plates'][number]>(
+      db,
+      `SELECT lp.code, lp.qty, lp.initial_qty, lp.status, l.code AS location_code
+       FROM mrp.license_plates lp JOIN mrp.locations l ON l.id = lp.location_id WHERE lp.order_id = ? ORDER BY lp.id`,
+      id,
+    ),
   ]);
   const operations = await getOperations(db, id, row.quantity, materials);
-  return { ...row, materials, operations, children, events, drawings };
+  return { ...row, materials, operations, children, events, drawings, plates };
 }
 
 export async function updateOrderHeader(
@@ -504,18 +523,25 @@ export async function updateOrderHeader(
   return getOrder(db, id);
 }
 
-/** Puts material already picked for a cancelled order back into the warehouse. */
+/**
+ * Puts material picked for a cancelled order back on the plates it came from. Material already consumed by a
+ * started step stays consumed (it is in the pieces).
+ */
 async function returnPickedMaterial(db: Db, orderId: number): Promise<void> {
-  const picked = await all<{ id: number; item_id: number; code: string; qty_picked: number }>(
+  const picked = await all<{ id: number; order_id: number; item_id: number; code: string; qty_picked: number; consumed_qty: number; staged_location_id: number | null }>(
     db,
-    `SELECT m.id, m.item_id, i.code, m.qty_picked FROM mrp.order_materials m JOIN mrp.items i ON i.id = m.item_id
+    `SELECT m.id, m.order_id, m.item_id, i.code, m.qty_picked, m.consumed_qty, m.staged_location_id
+     FROM mrp.order_materials m JOIN mrp.items i ON i.id = m.item_id
      WHERE m.order_id = ? AND m.qty_picked > 0`,
     orderId,
   );
   for (const m of picked) {
-    await run(db, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', m.qty_picked, m.item_id);
-    await run(db, 'UPDATE mrp.order_materials SET qty_picked = 0 WHERE id = ?', m.id);
-    await logEvent(db, { orderId, type: 'DEVOLUCAO', message: `Material ${m.code}: ${m.qty_picked} devolvido ao estoque` });
+    if (m.consumed_qty > 0) {
+      await logEvent(db, { orderId, type: 'DEVOLUCAO', message: `Material ${m.code}: ${m.consumed_qty} já consumido pela etapa; não volta ao estoque` });
+      continue;
+    }
+    const given = await unpickMaterial(db, m);
+    await logEvent(db, { orderId, type: 'DEVOLUCAO', message: `Material ${m.code}: ${given} devolvido ao estoque` });
   }
 }
 

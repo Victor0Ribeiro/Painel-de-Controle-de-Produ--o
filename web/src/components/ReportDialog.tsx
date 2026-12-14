@@ -6,6 +6,7 @@ import { fmtQty } from '../format.ts';
 import { Icon, processIcon } from './icons.tsx';
 import { attempt, Field, Modal, toast } from './ui.tsx';
 import { isOffline, queueReport } from '../pwa.ts';
+import { LocationPicker } from './LocationPicker.tsx';
 
 export interface ReportTarget {
   operationId: number;
@@ -71,6 +72,25 @@ export function useStep(operationId: number) {
   return { state, error };
 }
 
+/** Step opened by the 14 digits of its QR (the phone camera or the in-app reader). */
+export function useStepByCode(code: string) {
+  const [state, setState] = useState<{ order: OrderDetail; op: OrderOperation } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setState(null);
+    setError(null);
+    api.get<{ operationId: number; order: OrderDetail }>(`/steps/${encodeURIComponent(code)}`)
+      .then(({ operationId, order }) => {
+        const op = order.operations.find((o) => o.id === operationId);
+        if (active && op) setState({ order, op });
+      })
+      .catch((err: unknown) => { if (active) setError(err instanceof Error ? err.message : String(err)); });
+    return () => { active = false; };
+  }, [code]);
+  return { state, error };
+}
+
 /**
  * Reporting of a step. Pending rework (if any) comes first: its result releases the recovered pieces.
  * Then the normal report of what is still left at the step.
@@ -103,16 +123,19 @@ function ReworkForm({ order, op, operatorId, onDone, big }: {
   const [scrap, setScrap] = useState('0');
   const [scrapReason, setScrapReason] = useState('');
   const [notes, setNotes] = useState('');
+  const [location, setLocation] = useState('');
   const [busy, setBusy] = useState(false);
   const reasons = useDefectReasons();
   const total = toNumber(good) + toNumber(scrap);
   const tooMuch = total > op.qty_rework_pending + 1e-9;
-  const invalid = total <= 0 || tooMuch || (toNumber(scrap) > 0 && !scrapReason);
+  const needsLocation = op.is_last && toNumber(good) > 0;
+  const invalid = total <= 0 || tooMuch || (toNumber(scrap) > 0 && !scrapReason) || (needsLocation && !location);
   const submit = async () => {
     setBusy(true);
     const result = await attempt(() => api.post<OrderDetail>(`/operations/${op.id}/rework`, {
       operatorId: operatorId ?? null, good: toNumber(good), scrap: toNumber(scrap), notes: notes.trim() || null,
       scrapReasonId: toNumber(scrap) > 0 ? reasonId(scrapReason) : null,
+      storageLocation: needsLocation ? location : null,
     }), 'Retrabalho apontado');
     setBusy(false);
     if (result) onDone(result);
@@ -142,6 +165,7 @@ function ReworkForm({ order, op, operatorId, onDone, big }: {
           <Field label="Observação (opcional)"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: empenou na solda" /></Field>
         </>
       )}
+      {needsLocation && <LocationPicker value={location} onChange={setLocation} big={big} />}
       {tooMuch && <p className="error-box" style={{ margin: 0 }}>Só há {fmtQty(op.qty_rework_pending)} {order.unit} aguardando retrabalho.</p>}
       <button type="button" className={`btn btn-ok ${big ? 'btn-lg' : ''}`} disabled={invalid || busy} onClick={() => void submit()}>
         {busy ? 'Aguarde…' : `Apontar retrabalho (${fmtQty(total)} ${order.unit})`}
@@ -171,7 +195,9 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
   const total = toNumber(good) + toNumber(rework) + toNumber(scrap);
   const tooMuch = total > op.qty_remaining + 1e-9;
   const missingReason = (toNumber(scrap) > 0 && !scrapReason) || (toNumber(rework) > 0 && !reworkReason);
-  const invalid = total <= 0 || tooMuch || (isStorage && !location.trim()) || missingReason;
+  // The last step puts the good pieces on a license plate at a registered storage location.
+  const needsLocation = (op.is_last || isStorage) && toNumber(good) > 0;
+  const invalid = total <= 0 || tooMuch || (needsLocation && !location.trim()) || missingReason;
 
   const submit = async () => {
     setBusy(true);
@@ -179,7 +205,7 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
     const clientKey = crypto.randomUUID();
     const body = {
       operatorId: operatorId ?? null, good: toNumber(good), rework: toNumber(rework), scrap: toNumber(scrap),
-      notes: notes.trim() || null, storageLocation: isStorage ? location.trim() : null,
+      notes: notes.trim() || null, storageLocation: needsLocation ? location.trim() : null,
       scrapReasonId: toNumber(scrap) > 0 ? reasonId(scrapReason) : null,
       reworkReasonId: toNumber(rework) > 0 ? reasonId(reworkReason) : null,
     };
@@ -231,11 +257,7 @@ function ProductionForm({ order, op, operatorId, onDone, big }: {
       {(toNumber(scrap) > 0 || toNumber(rework) > 0) && (
         <Field label="Observação (opcional)"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ex.: trinca na solda" /></Field>
       )}
-      {isStorage && (
-        <Field label="Endereço de armazenagem" hint="Ex.: A-03-02 (rua-prédio-nível)">
-          <input className="input mono" value={location} onChange={(e) => setLocation(e.target.value.toUpperCase())} />
-        </Field>
-      )}
+      {needsLocation && <LocationPicker value={location} onChange={setLocation} big={big} />}
       {tooMuch && <p className="error-box" style={{ margin: 0 }}>Só há {fmtQty(op.qty_remaining)} {order.unit} para apontar nesta etapa.</p>}
       <button type="button" className={`btn btn-ok ${big ? 'btn-lg' : ''}`} disabled={invalid || busy} onClick={() => void submit()}>
         {busy ? 'Aguarde…' : `Apontar ${fmtQty(total)} ${order.unit}`}

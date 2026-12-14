@@ -69,7 +69,7 @@ export async function runOrder(db: Db, orderId: number, stopAt?: string): Promis
     if (op.process_code === stopAt) return;
     await pickAll(db, orderId, null, op.id);
     if (op.status === 'PENDENTE') await startOperation(db, op.id);
-    await finishOperation(db, op.id, { storageLocation: 'A-01-01' });
+    await finishOperation(db, op.id, { storageLocation: 'ALMOX' });
   }
 }
 

@@ -73,7 +73,7 @@ describe('apontamento parcial (fase 3)', () => {
 
     // Everything after the first step is good; the order completes with 9 in stock.
     const before = await stockOf(db, COMPONENT);
-    for (const step of steps.slice(1)) await reportOperation(db, step.id, { good: 9, storageLocation: 'A-01-01' });
+    for (const step of steps.slice(1)) await reportOperation(db, step.id, { good: 9, storageLocation: 'ALMOX' });
     const done = await getOrder(db, order.id);
     expect(done.status).toBe('CONCLUIDA');
     expect(await stockOf(db, COMPONENT)).toBe(before + 9);
@@ -84,7 +84,7 @@ describe('apontamento parcial (fase 3)', () => {
     const before = await stockOf(db, COMPONENT);
     const steps = order.operations.filter((o) => o.process_code !== 'SEPARACAO');
     for (const [index, step] of steps.entries()) {
-      await reportOperation(db, step.id, index === 0 ? { good: 8, scrap: 2, notes: 'trinca' } : { good: 8, storageLocation: 'A-01-01' });
+      await reportOperation(db, step.id, index === 0 ? { good: 8, scrap: 2, notes: 'trinca' } : { good: 8, storageLocation: 'ALMOX' });
     }
     const done = await getOrder(db, order.id);
     expect(done.status).toBe('CONCLUIDA');

@@ -8,6 +8,7 @@ import {
   type PhotoStage, type ResourceKind, type Urgency,
 } from './maintenance-types.ts';
 import { nextDocNumber } from './purchasing.ts';
+import { takeStock } from './inventory.ts';
 import { assertChecklistDone, finishPlanCycle } from './maintenance-plans.ts';
 
 /*
@@ -386,8 +387,8 @@ async function prepareClose(db: Db, row: OrderRow, input: CloseInput): Promise<P
   return { workStart, workEnd, releasedAt, downtimeHours, ratePerHour, downtimeCost, externalCost: round2(externalCost) };
 }
 
-/** Takes the stock parts out of the warehouse (refuses when there is not enough). */
-async function takeStockParts(db: Db, resources: CloseInput['resources']): Promise<Map<number, string>> {
+/** Takes the stock parts out of the warehouse (refuses when there is not enough), with a history line each. */
+async function takeStockParts(db: Db, maintenanceId: number, resources: CloseInput['resources']): Promise<Map<number, string>> {
   const names = new Map<number, string>();
   for (const resource of resources) {
     if (resource.kind !== 'PECA_ESTOQUE' || !resource.itemId) continue;
@@ -395,8 +396,8 @@ async function takeStockParts(db: Db, resources: CloseInput['resources']): Promi
       db, 'SELECT code, description, stock, unit FROM mrp.items WHERE id = ? FOR UPDATE', resource.itemId,
     );
     if (!item) throw notFound('Item do almoxarifado');
-    const taken = await all(db, 'UPDATE mrp.items SET stock = stock - ? WHERE id = ? AND stock >= ? RETURNING id', resource.quantity, resource.itemId, resource.quantity);
-    if (taken.length === 0) throw conflict(`Estoque insuficiente de ${item.code} — ${item.description}: há ${item.stock} ${item.unit}.`);
+    if (item.stock < resource.quantity) throw conflict(`Estoque insuficiente de ${item.code} — ${item.description}: há ${item.stock} ${item.unit}.`);
+    await takeStock(db, { itemId: resource.itemId, qty: resource.quantity, type: 'MANUTENCAO', refs: { maintenanceId } });
     names.set(resource.itemId, `${item.code} — ${item.description}`);
   }
   return names;
@@ -413,7 +414,7 @@ export async function closeMaintenance(db: Db, id: number, input: CloseInput, re
       if (!(await one(t, 'SELECT id FROM mrp.operators WHERE id = ?', worker.operatorId))) throw notFound('Colaborador');
       await run(t, 'INSERT INTO mrp.maintenance_workers (maintenance_id, operator_id, hours) VALUES (?, ?, ?)', id, worker.operatorId, worker.hours);
     }
-    const stockNames = await takeStockParts(t, input.resources);
+    const stockNames = await takeStockParts(t, id, input.resources);
     for (const resource of input.resources) {
       const description = resource.kind === 'PECA_ESTOQUE' ? (stockNames.get(resource.itemId ?? 0) ?? 'Peça') : (resource.description ?? '').trim();
       await run(

@@ -38,7 +38,7 @@ afterAll(async () => {
 describe('adaptador Postgres (Supabase)', () => {
   it('migra, popula e devolve contagens e somas como número', async () => {
     const chapa = (await listStock(db)).find((r) => r.code === '000912');
-    expect(chapa).toMatchObject({ stock: 4900, reserved: 148, picked: 100 });
+    expect(chapa).toMatchObject({ stock: 4900, reserved: 148, picked: 0 });
     const dash = await dashboard(db);
     expect(typeof dash.finished_today).toBe('number');
     expect(dash.orders_by_status.EM_PRODUCAO).toBe(1);

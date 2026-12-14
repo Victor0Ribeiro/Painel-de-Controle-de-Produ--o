@@ -24,8 +24,8 @@ describe('monitoramento de estoque', () => {
   it('calcula estoque, reservado, separado, disponível e total', async () => {
     const db = await seededDb();
     const chapa = await row(db, '000912');
-    // reservado: OP4 60 + OP2 40 + OP3 15 + OP5 24 + OP6 9 = 148; separado: OP1 100 kg
-    expect(chapa).toMatchObject({ stock: 4900, reserved: 148, picked: 100, available: 4752, total: 5000 });
+    // reservado: OP4 60 + OP2 40 + OP3 15 + OP5 24 + OP6 9 = 148; os 100 kg da OP1 já foram consumidos pelo corte (começou)
+    expect(chapa).toMatchObject({ stock: 4900, reserved: 148, picked: 0, loose: 4900, available: 4752, total: 4900 });
     expect(chapa.open_orders).toBe(6);
   });
 
@@ -58,12 +58,12 @@ describe('monitoramento de estoque', () => {
     expect((await getItemStock(db, await itemId(db, '000395'))).incoming_orders.map((o) => o.quantity)).toEqual([10, 6]);
   });
 
-  it('cancelar a OP devolve ao estoque o material já separado', async () => {
+  it('cancelar a OP não devolve o material que a etapa já consumiu', async () => {
     const db = await seededDb();
     const first = (await listOrders(db)).find((o) => o.number.endsWith('00001'));
     await cancelOrder(db, first?.id ?? 0, 'teste');
     const chapa = await row(db, '000912');
-    expect(chapa.stock).toBe(5000);
+    expect(chapa.stock).toBe(4900);
     expect(chapa.picked).toBe(0);
     expect(chapa.reserved).toBe(148 - 40 - 15); // filhas da OP1 também canceladas
   });

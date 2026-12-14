@@ -3,6 +3,7 @@ import { currentActor } from '../context.ts';
 import { all, badRequest, conflict, insert, notFound, nowStamp, one, run, tx } from './common.ts';
 import { nextDocNumber } from './purchasing.ts';
 import type { ReceivableOrder, Receipt, ReceiptDetail, ReceiptStatus } from './supply-types.ts';
+import { receiveIntoPlate, storageLocation } from './inventory.ts';
 
 /*
  * Receiving (Recebimento). Every entry of purchased material goes through a supplier note:
@@ -44,7 +45,14 @@ export async function getReceipt(db: Db, id: number): Promise<ReceiptDetail> {
      WHERE l.receipt_id = ? ORDER BY pol.seq`,
     id,
   );
-  return { ...receipt, lines };
+  const plates = await all<ReceiptDetail['plates'][number]>(
+    db,
+    `SELECT p.code, i.code AS item_code, i.description AS item_description, i.unit, p.initial_qty AS qty, l.code AS location_code
+     FROM mrp.license_plates p JOIN mrp.items i ON i.id = p.item_id JOIN mrp.locations l ON l.id = p.location_id
+     WHERE p.receipt_id = ? AND p.origin = 'RECEBIMENTO' ORDER BY p.id`,
+    id,
+  );
+  return { ...receipt, lines, plates };
 }
 
 /** Quantity of an OC line already on notes waiting for the check (not in stock yet). */
@@ -135,9 +143,13 @@ export function createReceipt(db: Db, input: ReceiptInput): Promise<ReceiptDetai
 export interface CheckInput {
   lines: Array<{ lineId: number; checkedQty: number }>;
   notes?: string | null;
+  /** Storage location where the goods are put (one plate per line); default RECEBIMENTO. */
+  locationCode?: string | null;
 }
 
-/** Physical check at the dock: the counted quantity enters the stock and the OC. */
+const DEFAULT_RECEIVING_LOCATION = 'RECEBIMENTO';
+
+/** Physical check at the dock: the counted quantity enters the stock (one plate per line, at the chosen location) and the OC. */
 export function checkReceipt(db: Db, id: number, input: CheckInput): Promise<ReceiptDetail> {
   return tx(db, async (t) => {
     const receipt = await one<{ number: string; status: ReceiptStatus; purchase_order_id: number }>(
@@ -165,14 +177,21 @@ export function checkReceipt(db: Db, id: number, input: CheckInput): Promise<Rec
     }
     const notes = blankToNull(input.notes);
     if (short && !notes) throw badRequest('Chegou menos do que a nota: descreva a divergência.');
+    const location = await storageLocation(t, input.locationCode?.trim() || DEFAULT_RECEIVING_LOCATION);
     for (const line of lines) {
       const counted = round(input.lines.find((e) => e.lineId === line.id)!.checkedQty);
       await run(t, 'UPDATE mrp.receipt_lines SET checked_qty = ? WHERE id = ?', counted, line.id);
       if (counted <= 0) continue;
       await run(t, 'UPDATE mrp.purchase_order_lines SET received_qty = received_qty + ? WHERE id = ?', counted, line.purchase_order_line_id);
-      await run(t, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', counted, line.item_id);
+      await receiveIntoPlate(t, {
+        type: 'RECEBIMENTO', itemId: line.item_id, qty: counted, location, origin: 'RECEBIMENTO',
+        refs: { receiptId: id, purchaseOrderId: receipt.purchase_order_id },
+      });
     }
-    await run(t, "UPDATE mrp.receipts SET status = 'RECEBIDA', checked_by = ?, checked_at = ?, check_notes = ? WHERE id = ?", currentActor()?.id ?? null, nowStamp(), notes, id);
+    await run(
+      t, "UPDATE mrp.receipts SET status = 'RECEBIDA', checked_by = ?, checked_at = ?, check_notes = ?, location_id = ? WHERE id = ?",
+      currentActor()?.id ?? null, nowStamp(), notes, location.id, id,
+    );
     await refreshPurchaseStatus(t, receipt.purchase_order_id);
     return getReceipt(t, id);
   });

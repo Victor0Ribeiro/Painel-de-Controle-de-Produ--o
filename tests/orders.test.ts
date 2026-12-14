@@ -169,9 +169,12 @@ describe('regras de apontamento', () => {
     const storage = opOf(await getOrder(db, order.id), 'ENDERECAMENTO');
     await startOperation(db, storage.id);
     await expect(finishOperation(db, storage.id)).rejects.toThrow(/endereço/);
-    const done = await finishOperation(db, storage.id, { storageLocation: 'A-03-02' });
+    await expect(finishOperation(db, storage.id, { storageLocation: 'A-03-02' })).rejects.toThrow(/Endereço A-03-02/);
+    await expect(finishOperation(db, storage.id, { storageLocation: 'ENTRADA_PINTURA' })).rejects.toThrow(/consumo/);
+    const done = await finishOperation(db, storage.id, { storageLocation: 'almox' });
     expect(done.status).toBe('CONCLUIDA');
-    expect(done.storage_location).toBe('A-03-02');
+    expect(done.storage_location).toBe('ALMOX');
+    expect(done.plates).toEqual([expect.objectContaining({ qty: 2, location_code: 'ALMOX', status: 'ATIVA' })]);
     expect(await stockOf(db, '000394')).toBe(stockBefore + 2);
   });
 

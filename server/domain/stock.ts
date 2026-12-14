@@ -1,6 +1,9 @@
 import type { Db } from '../db.ts';
 import { all } from './common.ts';
 import { getItemRow, type Item, type ItemType } from './items.ts';
+import type { Movement, Plate, StagedMaterial } from './inventory-types.ts';
+import { listMovements } from './movements.ts';
+import { listPlates, stagedMaterials } from './plates.ts';
 
 /** Orders that still hold material: picked material is in production, unpicked is reserved. */
 const OPEN = "('ABERTA','EM_SEPARACAO','EM_PRODUCAO')";
@@ -21,8 +24,14 @@ export interface StockRow {
   reserved: number;
   /** Part of `reserved` held for approved sales orders (OV). */
   sales_reserved: number;
-  /** Picked for open orders: left the warehouse, still in the plant. */
+  /** Picked for open orders and not consumed yet: waiting at the entry of a step. */
   picked: number;
+  /** Free stock not on a plate yet (balance from before plates, to be addressed). */
+  loose: number;
+  /** On plates at blocked locations (quarantine): not free. */
+  blocked: number;
+  /** Storage locations holding free plates of the item (up to five). */
+  addresses: string[];
   /** stock − reserved; negative means shortage. */
   available: number;
   /** stock + picked: everything physically in the plant. */
@@ -55,19 +64,28 @@ export interface StockAllocation {
 export interface StockDetail extends StockRow {
   allocations: StockAllocation[];
   incoming_orders: Array<{ id: number; number: string; status: string; quantity: number; due_date: string | null }>;
+  /** Active plates of the item, by location. */
+  plates: Plate[];
+  /** Picked for orders, waiting at the entry of the step. */
+  staged: StagedMaterial[];
+  /** Latest movements of the item. */
+  movements: Movement[];
 }
 
 const round = (value: number): number => Math.round(value * 10000) / 10000;
 
-type RawRow = Omit<StockRow, 'available' | 'total'>;
+type RawRow = Omit<StockRow, 'available' | 'total' | 'loose' | 'addresses'> & { on_plates: number; address_list: string | null };
 
-const withTotals = (row: RawRow): StockRow => ({
+const withTotals = ({ on_plates, address_list, ...row }: RawRow): StockRow => ({
   ...row,
   reserved: round(row.reserved),
   sales_reserved: round(row.sales_reserved),
   picked: round(row.picked),
+  blocked: round(row.blocked),
+  loose: round(Math.max(row.stock - on_plates, 0)),
+  addresses: address_list ? address_list.split(',').slice(0, 5) : [],
   available: round(row.stock - row.reserved),
-  total: round(row.stock + row.picked),
+  total: round(row.stock + row.picked + row.blocked),
 });
 
 /**
@@ -89,9 +107,15 @@ const STOCK_SELECT = `
                    WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0)
          + COALESCE((SELECT SUM(c.committed) FROM (${SALES_COMMITTED}) c WHERE c.item_id = i.id), 0) AS reserved,
          COALESCE((SELECT SUM(c.committed) FROM (${SALES_COMMITTED}) c WHERE c.item_id = i.id), 0) AS sales_reserved,
-         COALESCE((SELECT SUM(m.qty_picked) FROM mrp.order_materials m
+         COALESCE((SELECT SUM(m.qty_picked - m.consumed_qty) FROM mrp.order_materials m
                    JOIN mrp.production_orders o ON o.id = m.order_id
                    WHERE m.item_id = i.id AND o.status IN ${OPEN}), 0) AS picked,
+         COALESCE((SELECT SUM(p.qty) FROM mrp.license_plates p JOIN mrp.locations l ON l.id = p.location_id
+                   WHERE p.item_id = i.id AND p.status = 'ATIVA' AND l.kind = 'ARMAZENAGEM' AND l.blocked = 0), 0) AS on_plates,
+         COALESCE((SELECT SUM(p.qty) FROM mrp.license_plates p JOIN mrp.locations l ON l.id = p.location_id
+                   WHERE p.item_id = i.id AND p.status = 'ATIVA' AND l.blocked = 1), 0) AS blocked,
+         (SELECT string_agg(DISTINCT l.code, ',' ORDER BY l.code) FROM mrp.license_plates p JOIN mrp.locations l ON l.id = p.location_id
+            WHERE p.item_id = i.id AND p.status = 'ATIVA' AND p.qty > 0 AND l.kind = 'ARMAZENAGEM') AS address_list,
          COALESCE((SELECT SUM(o.quantity) FROM mrp.production_orders o
                    WHERE o.item_id = i.id AND o.status IN ${OPEN}), 0) AS incoming,
          (SELECT COUNT(DISTINCT m.order_id) FROM mrp.order_materials m
@@ -142,11 +166,16 @@ export async function getItemStock(db: Db, itemId: number): Promise<StockDetail>
      ORDER BY COALESCE(o.due_date, '9999'), o.id`,
     item.id,
   );
-  const incoming = await all<StockDetail['incoming_orders'][number]>(
-    db,
-    `SELECT id, number, status, quantity, due_date FROM mrp.production_orders
-     WHERE item_id = ? AND status IN ${OPEN} ORDER BY COALESCE(due_date, '9999'), id`,
-    item.id,
-  );
-  return { ...withTotals(raw), allocations, incoming_orders: incoming };
+  const [incoming, plates, staged, movements] = await Promise.all([
+    all<StockDetail['incoming_orders'][number]>(
+      db,
+      `SELECT id, number, status, quantity, due_date FROM mrp.production_orders
+       WHERE item_id = ? AND status IN ${OPEN} ORDER BY COALESCE(due_date, '9999'), id`,
+      item.id,
+    ),
+    listPlates(db, { itemId: item.id }),
+    stagedMaterials(db, { itemId: item.id }),
+    listMovements(db, { itemId: item.id, limit: 50 }),
+  ]);
+  return { ...withTotals(raw), allocations, incoming_orders: incoming, plates, staged, movements };
 }

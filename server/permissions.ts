@@ -66,6 +66,12 @@ export const CAPABILITIES = {
   'queues.read': ['PPCP', 'PRODUCAO', 'LOGISTICA'],
   'picking': ['PPCP', 'LOGISTICA'],
   'stock.read': ALL,
+  /** Cadastro de endereços de armazenagem (prateleiras, quarentena, saídas). */
+  'locations.storage': ['TI'],
+  /** Cadastro de endereços de consumo (entrada de processo/posto). */
+  'locations.consumption': ['TI'],
+  /** Transferir, dividir placa e endereçar saldo sem placa (tela Placas). */
+  'plates.move': ['PPCP', 'LOGISTICA', 'RECEBIMENTO'],
   'reports.read': ['PPCP', 'COMERCIAL', 'RH', 'TI'],
   'resources.write': ['PPCP', 'TI'],
   /** Abrir chamado de manutenção, acompanhar e comentar os próprios. */

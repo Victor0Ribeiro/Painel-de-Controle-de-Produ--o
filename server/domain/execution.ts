@@ -5,6 +5,7 @@ import { getOrder, getOrderRow, operationGate, type OrderDetail, type OrderStatu
 import { activeReasonName } from './defect-reasons.ts';
 import { openReplacementRequest } from './quality.ts';
 import { getOperator } from './resources.ts';
+import { consumeMaterials, pickForMaterial, reverseProduction, storageLocation, storeProduction, unconsumeMaterials, unpickMaterial, type LocationRow } from './inventory.ts';
 
 const EPSILON = 1e-9;
 const roundQty = (value: number): number => Math.round(value * 10000) / 10000;
@@ -70,9 +71,11 @@ async function closeSteps(db: Db, orderId: number): Promise<void> {
  *   rework is pending.
  *   The order completes when every step is closed; the last step's produced quantity goes to stock.
  * - Scrap opens a replacement request that PPCP approves or rejects (quality.ts).
- * - A step starts only when all material consumed in it has been picked.
- * - Picking is all-or-nothing per material and needs warehouse stock; Separação (picking) runs in
- *   parallel to production and finishes by itself when every material is picked.
+ * - A step starts only when all material consumed in it has been picked (otherwise the order is blocked).
+ *   Picking takes the material from license plates (or the balance without address) and leaves it at the
+ *   consumption location (entry) of the step; the step consumes it when it starts (inventory.ts).
+ * - The last step's good pieces need a registered storage location: when the order completes, a plate is
+ *   created there for them. Separação (picking) runs in parallel and finishes when every material is picked.
  * - Only the last reported step can be reverted, so history is never rewritten in the middle.
  * Every change runs in a transaction that locks the order row, so concurrent users cannot interleave.
  */
@@ -157,11 +160,12 @@ export async function recomputeOrderStatus(db: Db, orderId: number): Promise<Ord
     const steps = await productionFlow(db, orderId);
     const produced = roundQty(steps.at(-1)?.qty_done ?? order.quantity);
     await run(db, 'UPDATE mrp.production_orders SET produced_qty = ? WHERE id = ?', produced, orderId);
-    await run(db, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', produced, order.item_id);
-    await logEvent(db, { orderId, type: 'CONCLUSAO', message: `${order.number} concluída (+${produced} ${order.unit} em estoque)` });
+    const plates = await storeProduction(db, { orderId, itemId: order.item_id, produced, lastOperationId: steps.at(-1)?.id ?? null });
+    const where = plates.length > 0 ? `, placa${plates.length > 1 ? 's' : ''} ${plates.join(', ')}` : '';
+    await logEvent(db, { orderId, type: 'CONCLUSAO', message: `${order.number} concluída (+${produced} ${order.unit} em estoque${where})` });
   } else if (order.status === 'CONCLUIDA') {
     const produced = (await one<{ produced_qty: number | null }>(db, 'SELECT produced_qty FROM mrp.production_orders WHERE id = ?', orderId))?.produced_qty ?? order.quantity;
-    await run(db, 'UPDATE mrp.items SET stock = stock - ? WHERE id = ?', produced, order.item_id);
+    await reverseProduction(db, { orderId, itemId: order.item_id, produced });
     await run(db, 'UPDATE mrp.production_orders SET produced_qty = NULL WHERE id = ?', orderId);
     await logEvent(db, { orderId, type: 'REABERTURA', message: `${order.number} reaberta` });
   }
@@ -199,6 +203,7 @@ export async function startOperation(db: Db, operationId: number, operatorId: nu
     if (op.status !== 'PENDENTE') throw conflict(`${op.process_name} já está ${op.status === 'CONCLUIDA' ? 'concluída' : 'em andamento'}.`);
     await assertGate(t, op, 'iniciar');
     await run(t, "UPDATE mrp.order_operations SET status = 'EM_ANDAMENTO', started_at = ? WHERE id = ?", nowStamp(), operationId);
+    await consumeMaterials(t, operationId);
     await logEvent(t, {
       orderId: op.order_id, operationId, operatorId, type: 'INICIO',
       message: `${op.process_name} iniciada${await operatorSuffix(t, operatorId)}`,
@@ -252,12 +257,8 @@ async function applyReport(t: Db, op: OperationState, input: ReportInput): Promi
   }
   const scrapReason = scrap > 0 ? await activeReasonName(t, input.scrapReasonId, 'refugo') : null;
   const reworkReason = rework > 0 ? await activeReasonName(t, input.reworkReasonId, 'retrabalho') : null;
-  const location = input.storageLocation?.trim() ?? '';
   if (rework > 0 && op.process_code === 'ENDERECAMENTO') throw badRequest('O endereçamento não tem retrabalho: aponte boas ou refugo.');
-  if (op.process_code === 'ENDERECAMENTO') {
-    if (location === '') throw badRequest('Informe o endereço de armazenagem para concluir o endereçamento.');
-    await run(t, 'UPDATE mrp.production_orders SET storage_location = ? WHERE id = ?', location, op.order_id);
-  }
+  const location = await lastStepLocation(t, op, step, good, input.storageLocation);
   await run(
     t,
     `UPDATE mrp.order_operations SET qty_done = qty_done + ?, qty_rework = qty_rework + ?, qty_rework_pending = qty_rework_pending + ?,
@@ -267,17 +268,17 @@ async function applyReport(t: Db, op: OperationState, input: ReportInput): Promi
   const actorId = currentActor()?.id ?? null;
   const reportId = await insert(
     t,
-    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, client_key, scrap_reason_id, rework_reason_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, client_key, scrap_reason_id, rework_reason_id, location_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     op.id, op.order_id, input.operatorId ?? actorId, good, rework, scrap, input.notes?.trim() || null, nowStamp(), actorId, input.clientKey ?? null,
-    scrapReason ? input.scrapReasonId ?? null : null, reworkReason ? input.reworkReasonId ?? null : null,
+    scrapReason ? input.scrapReasonId ?? null : null, reworkReason ? input.reworkReasonId ?? null : null, location?.id ?? null,
   );
   const parts = [
     good && `${good} boas`,
     rework && `${rework} para retrabalho${reworkReason ? ` (${reworkReason})` : ''}`,
     scrap && `${scrap} refugo${scrapReason ? ` (${scrapReason})` : ''}`,
   ].filter(Boolean).join(', ');
-  const where = location ? ` (endereço ${location})` : '';
+  const where = location ? ` (endereço ${location.code})` : '';
   await logEvent(t, {
     orderId: op.order_id, operationId: op.id, operatorId: input.operatorId ?? null, type: 'FIM',
     message: `${op.process_name} apontada: ${parts} ${order.unit}${await operatorSuffix(t, input.operatorId)}${where}`,
@@ -285,6 +286,20 @@ async function applyReport(t: Db, op: OperationState, input: ReportInput): Promi
   if (scrap > 0) await openReplacementRequest(t, { orderId: op.order_id, operationId: op.id, reportId, quantity: scrap, reason: reasonText(scrapReason, input.notes) });
   await closeSteps(t, op.order_id);
   await recomputeOrderStatus(t, op.order_id);
+}
+
+/**
+ * The last step's good pieces go to a registered storage location (the plate is created there when the order
+ * completes). Other steps ignore the location. Also kept on the order for the label and the export.
+ */
+async function lastStepLocation(t: Db, op: OperationState, step: FlowStep, good: number, code: string | null | undefined): Promise<LocationRow | null> {
+  const steps = await productionFlow(t, op.order_id);
+  if (steps.at(-1)?.id !== step.id || good <= 0) return null;
+  const value = code?.trim() ?? '';
+  if (value === '') throw badRequest(`${op.process_name} é a última etapa: informe o endereço de armazenagem (ex.: M01_A) onde as peças vão ficar.`);
+  const location = await storageLocation(t, value);
+  await run(t, 'UPDATE mrp.production_orders SET storage_location = ? WHERE id = ?', location.code, op.order_id);
+  return location;
 }
 
 /** Reason shown on the replacement request: the chosen reason plus the operator's note. */
@@ -297,6 +312,8 @@ export interface ReworkInput {
   scrap?: number;
   notes?: string | null;
   scrapReasonId?: number | null;
+  /** Last step: where the recovered pieces are stored. */
+  storageLocation?: string | null;
 }
 
 /**
@@ -318,6 +335,7 @@ export async function reportRework(db: Db, operationId: number, input: ReworkInp
     if (good + scrap > step.qty_rework_pending + EPSILON) {
       throw badRequest(`${op.process_name}: só há ${step.qty_rework_pending} ${order.unit} aguardando retrabalho.`);
     }
+    const location = await lastStepLocation(t, op, step, good, input.storageLocation);
     await run(
       t,
       'UPDATE mrp.order_operations SET qty_done = qty_done + ?, qty_scrap = qty_scrap + ?, qty_rework_pending = qty_rework_pending - ? WHERE id = ?',
@@ -326,9 +344,10 @@ export async function reportRework(db: Db, operationId: number, input: ReworkInp
     const actorId = currentActor()?.id ?? null;
     const reportId = await insert(
       t,
-      `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, kind, scrap_reason_id)
-       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'RETRABALHO', ?)`,
+      `INSERT INTO mrp.operation_reports (operation_id, order_id, operator_id, good, rework, scrap, notes, created_at, person_id, kind, scrap_reason_id, location_id)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 'RETRABALHO', ?, ?)`,
       op.id, op.order_id, input.operatorId ?? actorId, good, scrap, input.notes?.trim() || null, nowStamp(), actorId, scrapReason ? input.scrapReasonId ?? null : null,
+      location?.id ?? null,
     );
     const parts = [good && `${good} recuperadas`, scrap && `${scrap} refugadas${scrapReason ? ` (${scrapReason})` : ''}`].filter(Boolean).join(', ');
     await logEvent(t, {
@@ -348,6 +367,7 @@ async function ensureStarted(t: Db, op: OperationState, operatorId: number | nul
   if (op.status !== 'PENDENTE') return;
   await assertGate(t, op, 'iniciar');
   await run(t, "UPDATE mrp.order_operations SET status = 'EM_ANDAMENTO', started_at = ? WHERE id = ?", nowStamp(), op.id);
+  await consumeMaterials(t, op.id);
   await logEvent(t, { orderId: op.order_id, operationId: op.id, operatorId, type: 'INICIO', message: `${op.process_name} iniciada${await operatorSuffix(t, operatorId)}` });
 }
 
@@ -408,6 +428,7 @@ export async function reopenOperation(db: Db, operationId: number, operatorId: n
     await run(t, 'DELETE FROM mrp.replacement_requests WHERE operation_id = ?', operationId);
     await run(t, 'DELETE FROM mrp.operation_reports WHERE operation_id = ?', operationId);
     await run(t, "UPDATE mrp.order_operations SET status = 'PENDENTE', qty_done = 0, qty_rework = 0, qty_rework_pending = 0, qty_scrap = 0, started_at = NULL, finished_at = NULL WHERE id = ?", operationId);
+    await unconsumeMaterials(t, operationId);
     await logEvent(t, {
       orderId: op.order_id, operationId, operatorId, type: 'ESTORNO',
       message: `${op.process_name} estornada${await operatorSuffix(t, operatorId)}`,
@@ -428,13 +449,16 @@ interface MaterialState {
   stock: number;
   qty_required: number;
   qty_picked: number;
+  consumed_qty: number;
+  operation_id: number | null;
+  staged_location_id: number | null;
   operation_status: string | null;
   operation_name: string | null;
 }
 
 const MATERIAL_SELECT = `
-  SELECT m.id, m.order_id, m.item_id, i.code, i.unit, i.stock, m.qty_required, m.qty_picked,
-         oo.status AS operation_status, p.name AS operation_name
+  SELECT m.id, m.order_id, m.item_id, i.code, i.unit, i.stock, m.qty_required, m.qty_picked, m.consumed_qty,
+         m.operation_id, m.staged_location_id, oo.status AS operation_status, p.name AS operation_name
   FROM mrp.order_materials m JOIN mrp.items i ON i.id = m.item_id
   LEFT JOIN mrp.order_operations oo ON oo.id = m.operation_id
   LEFT JOIN mrp.processes p ON p.id = oo.process_id`;
@@ -445,15 +469,18 @@ async function getMaterial(db: Db, materialId: number): Promise<MaterialState> {
   return material;
 }
 
-/** Picks (picked = true) or un-picks a material. Always the full required quantity. */
-export async function pickMaterial(db: Db, materialId: number, input: { picked: boolean; operatorId?: number | null }): Promise<OrderDetail> {
+/**
+ * Picks (picked = true) or un-picks a material. Without a plate it picks everything missing (plates oldest
+ * first); with a plate it takes what that plate has, up to what is missing.
+ */
+export async function pickMaterial(db: Db, materialId: number, input: { picked: boolean; operatorId?: number | null; plateCode?: string | null }): Promise<OrderDetail> {
   const { order_id: orderId } = await getMaterial(db, materialId);
   const operatorId = input.operatorId ?? null;
   await tx(db, async (t) => {
     await lockOrder(t, orderId);
     await assertOrderOpen(t, orderId);
     const material = await getMaterial(t, materialId);
-    if (input.picked) await applyPick(t, material, operatorId);
+    if (input.picked) await applyPick(t, material, operatorId, input.plateCode ?? null);
     else await applyUnpick(t, material, operatorId);
     await syncSeparation(t, orderId);
     await recomputeOrderStatus(t, orderId);
@@ -482,33 +509,29 @@ export async function pickAll(db: Db, orderId: number, operatorId: number | null
   return getOrder(db, orderId);
 }
 
-async function applyPick(db: Db, material: MaterialState, operatorId: number | null): Promise<void> {
-  const delta = material.qty_required - material.qty_picked;
-  if (delta <= 0) return;
-  // Atomic: the stock only goes down if there is enough of it, even with concurrent pickers.
-  const updated = await all<{ stock: number }>(
-    db, 'UPDATE mrp.items SET stock = stock - ? WHERE id = ? AND stock >= ? RETURNING stock', delta, material.item_id, delta,
-  );
-  if (updated.length === 0) {
-    const current = await one<{ stock: number }>(db, 'SELECT stock FROM mrp.items WHERE id = ?', material.item_id);
-    throw conflict(`Estoque insuficiente de ${material.code}: há ${current?.stock ?? 0} ${material.unit}, a OP precisa de ${delta} ${material.unit}.`);
+async function applyPick(db: Db, material: MaterialState, operatorId: number | null, plateCode: string | null = null): Promise<void> {
+  if (material.qty_required - material.qty_picked <= EPSILON) return;
+  if (material.operation_status && material.operation_status !== 'PENDENTE') {
+    throw conflict(`${material.operation_name ?? 'A etapa'} já começou; o material dela não pode mais ser separado.`);
   }
-  await run(db, 'UPDATE mrp.order_materials SET qty_picked = qty_required, picked_by = ?, picked_at = ? WHERE id = ?', operatorId, nowStamp(), material.id);
+  const { taken, destination } = await pickForMaterial(db, material, plateCode);
+  const qty = roundQty(taken.reduce((sum, piece) => sum + piece.qty, 0));
+  await run(db, 'UPDATE mrp.order_materials SET picked_by = ?, picked_at = ? WHERE id = ?', operatorId, nowStamp(), material.id);
+  const from = taken.map((piece) => (piece.plateCode ? `placa ${piece.plateCode} (${piece.locationCode})` : 'saldo sem endereço')).join(', ');
   await logEvent(db, {
     orderId: material.order_id, operatorId, type: 'SEPARACAO',
-    message: `Material ${material.code}: ${material.qty_required} ${material.unit} separado${material.operation_name ? ` para ${material.operation_name}` : ''}${await operatorSuffix(db, operatorId)}`,
+    message: `Material ${material.code}: ${qty} ${material.unit} separado${material.operation_name ? ` para ${material.operation_name}` : ''} — de ${from} para ${destination.code}${await operatorSuffix(db, operatorId)}`,
   });
 }
 
 async function applyUnpick(db: Db, material: MaterialState, operatorId: number | null): Promise<void> {
   if (material.qty_picked <= 0) return;
-  if (material.operation_status && material.operation_status !== 'PENDENTE') {
+  if ((material.operation_status && material.operation_status !== 'PENDENTE') || material.consumed_qty > EPSILON) {
     throw conflict(`${material.operation_name ?? 'A etapa'} já começou; não é possível desfazer a separação de ${material.code}.`);
   }
-  await run(db, 'UPDATE mrp.order_materials SET qty_picked = 0, picked_by = NULL, picked_at = NULL WHERE id = ?', material.id);
-  await run(db, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ?', material.qty_picked, material.item_id);
+  const given = await unpickMaterial(db, material);
   await logEvent(db, {
     orderId: material.order_id, operatorId, type: 'DEVOLUCAO',
-    message: `Separação de ${material.code} desfeita: ${material.qty_picked} ${material.unit} de volta ao estoque${await operatorSuffix(db, operatorId)}`,
+    message: `Separação de ${material.code} desfeita: ${given} ${material.unit} de volta para a placa de origem${await operatorSuffix(db, operatorId)}`,
   });
 }

@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import type { StockDetail, StockRow, StockSituation } from '../../../server/domain/stock.ts';
 import { api, qs } from '../api.ts';
 import { Icon } from '../components/icons.tsx';
+import { MovementTable } from '../components/MovementTable.tsx';
+import { useAuth } from '../auth.tsx';
 import { Empty, ErrorBox, Field, Kpi, Loading, Modal, PageHeader, StatusBadge, Tabs, TypeTag, useLoad } from '../components/ui.tsx';
 import { ITEM_TYPE_LABEL, fmtDate, fmtDateTime, fmtQty, isLate } from '../format.ts';
 
@@ -45,7 +47,8 @@ export default function Stock() {
     <>
       <PageHeader
         title="Estoque"
-        subtitle="Saldo de cada item, o que já está reservado para OPs em aberto e o que já foi separado para a produção."
+        subtitle="Saldo de cada item, onde ele está endereçado, o que está reservado para OPs e o que já foi separado para a produção."
+        actions={<Link className="btn" to="/movimentacoes"><Icon name="history" size={16} /> Movimentações</Link>}
       />
       <ErrorBox error={error} />
 
@@ -84,11 +87,12 @@ export default function Stock() {
         </form>
 
         <div className="stock-legend">
-          <span><b>Em estoque</b> no almoxarifado agora</span>
+          <span><b>Em estoque</b> livre nos endereços de armazenagem (fora da quarentena)</span>
+          <span><b>Onde está</b> endereços com placas do item; “sem endereço” é saldo ainda sem placa</span>
           <span><b>Reservado</b> para OPs abertas, ainda não separado</span>
           <span><b>Disponível</b> = estoque − reservado</span>
-          <span><b>Separado</b> já saiu para a produção</span>
-          <span><b>Total</b> = estoque + separado</span>
+          <span><b>Separado</b> na entrada do posto, esperando a etapa começar</span>
+          <span><b>Total</b> = estoque + separado + bloqueado</span>
         </div>
 
         <Loading show={loading && !data} />
@@ -101,6 +105,7 @@ export default function Stock() {
                 <thead>
                   <tr>
                     <th>Item</th>
+                    <th>Onde está</th>
                     <th className="num">Em estoque</th>
                     <th className="num">Reservado</th>
                     <th className="num">Disponível</th>
@@ -120,6 +125,7 @@ export default function Stock() {
                           <div className="cell-title"><span className="mono">{r.code}</span> {r.description}</div>
                           <div className="cell-sub"><TypeTag type={r.type} />{r.open_orders > 0 && ` · ${r.open_orders} OP(s) usando`}</div>
                         </td>
+                        <td><Addresses row={r} /></td>
                         <td className="num nowrap strong">{fmtQty(r.stock)} <span className="muted small">{r.unit}</span></td>
                         <td className="num nowrap">{r.reserved > 0 ? fmtQty(r.reserved) : <span className="muted">—</span>}</td>
                         <td className={`num nowrap strong ${r.available < 0 ? 'qty-short' : 'qty-ok'}`}>{fmtQty(r.available)}</td>
@@ -147,6 +153,7 @@ export default function Stock() {
                       <span className={r.available < 0 ? 'qty-short' : 'qty-ok'}><small>Disponível</small>{fmtQty(r.available)}</span>
                       <span><small>Separado</small>{fmtQty(r.picked)}</span>
                     </div>
+                    <Addresses row={r} />
                     <StockBar row={r} />
                   </button>
                 );
@@ -158,6 +165,18 @@ export default function Stock() {
 
       {detailId !== null && <StockModal itemId={detailId} onClose={() => setDetailId(null)} />}
     </>
+  );
+}
+
+/** Where the item is now: storage locations with its plates, balance still without a plate, quarantine. */
+function Addresses({ row }: { row: StockRow }) {
+  if (row.addresses.length === 0 && row.loose <= 0 && row.blocked <= 0) return <span className="muted">—</span>;
+  return (
+    <div className="address-chips">
+      {row.addresses.map((a) => <span key={a} className="chip chip-sm mono">{a}</span>)}
+      {row.loose > 0 && <span className="chip chip-sm chip-warn" title="Saldo sem placa: endereçar na tela de placas">sem endereço {fmtQty(row.loose)}</span>}
+      {row.blocked > 0 && <span className="chip chip-sm chip-danger" title="Em endereço bloqueado: não conta no estoque">bloqueado {fmtQty(row.blocked)}</span>}
+    </div>
   );
 }
 
@@ -178,6 +197,7 @@ function StockBar({ row }: { row: StockRow }) {
 }
 
 function StockModal({ itemId, onClose }: { itemId: number; onClose: () => void }) {
+  const { can } = useAuth();
   const { data, error } = useLoad(() => api.get<StockDetail>(`/stock/${itemId}`), String(itemId));
   return (
     <Modal title={data ? `${data.code} — ${data.description}` : 'Carregando…'} onClose={onClose} wide>
@@ -190,10 +210,43 @@ function StockModal({ itemId, onClose }: { itemId: number; onClose: () => void }
             <Figure label="Disponível" value={data.available} unit={data.unit} tone={data.available < 0 ? 'danger' : 'ok'} />
             <Figure label="Separado" value={data.picked} unit={data.unit} tone="info" />
             <Figure label="Total" value={data.total} unit={data.unit} />
+            {data.loose > 0 && <Figure label="Sem endereço" value={data.loose} unit={data.unit} tone="accent" />}
+            {data.blocked > 0 && <Figure label="Bloqueado" value={data.blocked} unit={data.unit} tone="danger" />}
             {data.incoming > 0 && <Figure label="A produzir" value={data.incoming} unit={data.unit} tone="accent" prefix="+" />}
           </div>
 
-          <h3 className="section-title" style={{ marginTop: 6 }}><Icon name="orders" size={14} /> Onde este item está comprometido</h3>
+          <h3 className="section-title" style={{ marginTop: 6 }}><Icon name="pin" size={14} /> Onde está agora</h3>
+          {data.plates.length === 0 ? <Empty icon="pin">{data.loose > 0 ? `Nenhuma placa: ${fmtQty(data.loose)} ${data.unit} ainda sem endereço.` : 'Nenhuma placa ativa deste item.'}</Empty> : (
+            <div className="table-wrap" style={{ margin: 0, padding: 0 }}>
+              <table>
+                <thead><tr><th>Endereço</th><th>Placa</th><th className="num">Qtd.</th><th>Origem</th><th>Desde</th></tr></thead>
+                <tbody>
+                  {data.plates.map((p) => (
+                    <tr key={p.code}>
+                      <td className="nowrap"><Link className="mono strong" to={`/enderecos/${p.location_code}`} onClick={onClose}>{p.location_code}</Link>{p.location_blocked ? <span className="badge badge-cancelada" style={{ marginLeft: 6 }}>bloqueado</span> : null}</td>
+                      <td className="nowrap"><Link className="mono" to={`/placas/${p.code}`} onClick={onClose}>{p.code}</Link></td>
+                      <td className="num nowrap strong">{fmtQty(p.qty)} {data.unit}</td>
+                      <td className="small">{p.order_number ?? p.receipt_number ?? '—'}</td>
+                      <td className="nowrap small">{fmtDate(p.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {data.staged.length > 0 && (
+            <>
+              <h3 className="section-title"><Icon name="package" size={14} /> Separado na entrada dos postos</h3>
+              <div className="chips">
+                {data.staged.map((s) => (
+                  <Link key={s.order_material_id} className="chip" to={`/ordens/${s.order_id}`} onClick={onClose}>{s.location_code ?? 'sem endereço'} · {s.order_number} · {s.step_name ?? ''} · {fmtQty(s.qty)} {data.unit}</Link>
+                ))}
+              </div>
+            </>
+          )}
+
+          <h3 className="section-title"><Icon name="orders" size={14} /> Onde este item está comprometido</h3>
           {data.allocations.length === 0 ? <Empty>Nenhuma OP em aberto usa este item.</Empty> : (
             <div className="table-wrap" style={{ margin: 0, padding: 0 }}>
               <table>
@@ -228,7 +281,12 @@ function StockModal({ itemId, onClose }: { itemId: number; onClose: () => void }
             </>
           )}
 
+          <h3 className="section-title"><Icon name="history" size={14} /> Últimas movimentações</h3>
+          <MovementTable movements={data.movements} hideItem onNavigate={onClose} />
+
           <div className="modal-foot">
+            <Link className="btn" to={`/movimentacoes?item=${data.id}`} onClick={onClose}><Icon name="history" size={16} /> Histórico completo</Link>
+            {data.loose > 0 && can('plates.move') && <Link className="btn" to={`/placas?enderecar=${data.id}`} onClick={onClose}><Icon name="pin" size={16} /> Endereçar saldo</Link>}
             <Link className="btn" to={`/estoque/ajustes?item=${data.id}`} onClick={onClose}><Icon name="pencil" size={16} /> Pedir ajuste de saldo</Link>
             <Link className="btn" to={`/roteiros/${data.id}`} onClick={onClose}>Cadastro</Link>
             <button type="button" className="btn btn-primary" onClick={onClose}>Fechar</button>

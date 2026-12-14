@@ -51,7 +51,10 @@ export const MENU_AREAS: MenuArea[] = [
     screens: [
       { to: '/compras', label: 'Compras', icon: 'package', access: 'purchases.read', hint: 'Varredura, sugestões e OCs' },
       { to: '/recebimento', label: 'Recebimento', short: 'Receber', rank: 7, icon: 'download', access: 'receiving.read', hint: 'Conferir notas e dar entrada' },
-      { to: '/estoque', label: 'Estoque', icon: 'warehouse', end: true, access: 'stock.read', hint: 'Saldo, reservado e separado' },
+      { to: '/estoque', label: 'Estoque', icon: 'warehouse', end: true, access: 'stock.read', hint: 'Saldo, onde está e separado' },
+      { to: '/placas', label: 'Placas de licença', icon: 'tag', access: 'stock.read', hint: 'Ler, transferir, dividir e etiquetar' },
+      { to: '/movimentacoes', label: 'Movimentações', icon: 'history', access: 'stock.read', hint: 'Histórico de entradas, saídas e transferências' },
+      { to: '/enderecos', label: 'Endereços', icon: 'pin', access: 'stock.read', hint: 'Armazenagem e entradas de posto' },
       { to: '/estoque/ajustes', label: 'Ajustes de estoque', icon: 'pencil', access: 'stock.adjust.request', hint: 'Pedir ou aprovar ajuste de saldo' },
       { to: '/fornecedores', label: 'Fornecedores', icon: 'users', access: 'purchases.read', hint: 'Cadastro de fornecedores' },
     ],
@@ -70,7 +73,7 @@ export const MENU_AREAS: MenuArea[] = [
     id: 'producao', title: 'Produção', icon: 'factory',
     screens: [
       { to: '/meu-posto', label: 'Meu posto', short: 'Meu posto', rank: 1, icon: 'user', access: 'production.report', hint: 'Minha fila: iniciar e apontar' },
-      { to: '/ler-qr', label: 'Ler QR da etapa', short: 'Ler QR', rank: 2, icon: 'search', access: 'production.report', hint: 'Apontar pela folha da OP' },
+      { to: '/ler-qr', label: 'Ler QR', short: 'Ler QR', rank: 2, icon: 'qr', access: 'production.report', hint: 'Etapa da OP, placa ou endereço' },
       { to: '/producao', label: 'Linha de produção', short: 'Linha', rank: 5, icon: 'factory', access: 'production.board', hint: 'Etapas por setor, ao vivo' },
       { to: '/almoxarifado', label: 'Separação de material', short: 'Separação', rank: 6, icon: 'package', access: 'picking', hint: 'Separar material por OP' },
       { to: '/painel', label: 'Painel da produção', icon: 'dashboard', access: 'reports.read', hint: 'Carga por setor e últimos apontamentos' },

@@ -126,14 +126,27 @@ mostra as telas mais usadas por quem tá logado.
 - **Fornecedores.** O cadastro básico.
 
 **Chão de fábrica**
-- **Ler QR da etapa.** O operador aponta o celular pro QR da OP e cai direto no apontamento. A câmera normal do
-  celular também abre o link, e dá pra digitar o código da etapa.
+- **Ler QR.** Lê o QR da etapa da OP (cai no apontamento), de uma placa de licença ou de um endereço, em iPhone
+  e Android. A câmera normal do celular também abre o link, e dá pra digitar o código. O QR da etapa tem
+  **14 dígitos sorteados** (o último confere os outros), pra ninguém adivinhar; folhas impressas antes disso não
+  valem mais: reimprima a OP.
 - **Apontamento.** Informa quantas peças ficaram **boas**, quantas foram de **retrabalho** e quantas viraram
   **refugo**, e pode apontar aos poucos. Refugo e retrabalho exigem o **motivo** (lista cadastrada).
   A etapa seguinte libera assim que a anterior entrega alguma peça boa,
-  e só aceita até o que chegou nela.
-- **Almoxarifado.** Separação por OP, com baixa no estoque.
-- **Estoque.** Saldo, reservado (das OPs e dos pedidos aprovados), disponível, separado e a produzir.
+  e só aceita até o que chegou nela. Na **última etapa** pede o endereço de armazenagem (lista ou QR da
+  prateleira): as peças boas viram uma placa de licença lá.
+- **Almoxarifado.** Separação por OP: tira da placa (lendo o QR dela, ou das mais antigas) e leva para o
+  endereço de consumo da etapa (ex.: ENTRADA_SOLDA). A etapa consome o material quando começa.
+- **Estoque.** Saldo, onde o item está (endereços), saldo ainda sem endereço, bloqueado, reservado, disponível,
+  separado e a produzir; no detalhe, as placas, o que espera na entrada dos postos e as últimas movimentações.
+- **Placas de licença.** Cada volume tem uma placa de **11 dígitos sorteados** com item, quantidade e endereço.
+  Ler, transferir (inteira ou parte), dividir, endereçar o saldo antigo, pedir ajuste e imprimir etiqueta.
+- **Movimentações.** Histórico de tudo: saldo inicial, recebimento, produção, separação, devolução, consumo,
+  expedição, transferência, divisão, ajuste e manutenção, com documento, endereços, placa e quem fez.
+  Filtros e exportação em CSV.
+- **Endereços.** Dois tipos: **armazenagem** (guarda placas: M01_A, SAIDA_PINTURA, QUARENTENA…) e **consumo**
+  (entrada de um setor ou posto: ENTRADA_PINTURA…). Só a **TI** cria e edita. Endereço bloqueado (quarentena)
+  não conta no estoque. Etiquetas térmicas de placa e de endereço (100×50, 60×40, 50×30 mm…).
 - **Ajustes de estoque.** O saldo não se edita mais no cadastro do item. Quem achar diferença abre um pedido
   (AJ-000001…) com o item, o que consta no sistema, o que contou no físico, o motivo e a explicação; fica gravado
   quem pediu. Compras ou PPCP aprova (o saldo anda pela diferença) ou reprova com motivo. Quem pediu não decide
@@ -175,7 +188,8 @@ mostra as telas mais usadas por quem tá logado.
 ## Regras que o sistema segura sozinho
 
 1. **Etapa não pula etapa.** Só começa quando a anterior já entregou peça, e nunca aponta mais do que chegou.
-2. **Material antes.** A etapa só começa com o material dela separado.
+2. **Material antes.** A etapa só começa com o material dela separado na entrada do posto; sem endereço de
+   consumo cadastrado, a separação é bloqueada. O material sai do estoque quando a etapa começa.
 3. **A OP conclui sozinha** quando a última etapa fecha tudo o que chegou nela. O que entra no estoque é o que saiu
    bom (boas + retrabalho), não a quantidade original.
 4. **Refugo não some.** Baixa na hora e abre um pedido de reposição pro PPCP.
@@ -183,7 +197,8 @@ mostra as telas mais usadas por quem tá logado.
 6. **Pedido aprovado** só é cancelado pelo PPCP e só se nenhuma OP dele começou. Aí as OPs são canceladas junto.
 7. **Expedição** só leva o que tá reservado ou foi produzido pro pedido, nunca o estoque de outro cliente.
 8. **Saldo não se digita.** Só muda por nota conferida no recebimento, produção, separação, expedição ou ajuste
-   aprovado por Compras/PPCP.
+   aprovado por Compras/PPCP, e cada mudança fica nas movimentações.
+9. **Placa usada não volta.** Reabrir uma OP concluída só desfaz a placa de produção se ela estiver intacta.
 
 ## Supabase e Vercel
 

@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { classifyScan } from '../../../server/domain/codes.ts';
+import type { PickingSource } from '../../../server/domain/inventory-types.ts';
 import type { OrderDetail, OrderMaterial, OrderRow } from '../../../server/domain/orders.ts';
+import { ScanDialog } from '../components/LocationPicker.tsx';
 import { api, qs } from '../api.ts';
 import { Icon, processIcon } from '../components/icons.tsx';
-import { attempt, Avatar, Empty, ErrorBox, Field, OperatorPicker, PageHeader, PriorityBadge, Progress, StatusBadge, useLoad } from '../components/ui.tsx';
+import { attempt, Avatar, Empty, ErrorBox, Field, OperatorPicker, PageHeader, PriorityBadge, Progress, StatusBadge, toast, useLoad } from '../components/ui.tsx';
 import { fmtDate, fmtQty, isLate } from '../format.ts';
 import { useResources } from '../resources.tsx';
 import { usePersisted } from '../usePersisted.ts';
@@ -24,6 +27,11 @@ export default function Picking() {
     () => (selectedId ? api.get<OrderDetail>(`/orders/${selectedId}`) : Promise.resolve(null)),
     selectedId,
   );
+  const sources = useLoad<PickingSource[]>(
+    () => (selectedId ? api.get<PickingSource[]>(`/orders/${selectedId}/picking-sources`) : Promise.resolve([])),
+    `sources-${selectedId}`,
+  );
+  const [scanFor, setScanFor] = useState<OrderMaterial | null>(null);
   const operatorId = picker[0] ?? null;
   const me = res.operators.find((o) => o.id === operatorId);
 
@@ -31,6 +39,16 @@ export default function Picking() {
     if (!updated) return;
     order.setData(updated);
     list.reload();
+    sources.reload();
+  };
+  const pickFromPlate = async (m: OrderMaterial, text: string) => {
+    const scan = classifyScan(text);
+    if (scan.kind !== 'plate') { toast(scan.kind === 'invalid' ? scan.reason : 'Este QR não é de uma placa de licença.', 'error'); return; }
+    setScanFor(null);
+    apply(await attempt(
+      () => api.put<OrderDetail>(`/materials/${m.id}/pick`, { picked: true, operatorId, plateCode: scan.code }),
+      `${m.code} separado da placa ${scan.code}`,
+    ));
   };
   const pick = async (m: OrderMaterial, picked: boolean) => apply(await attempt(
     () => api.put<OrderDetail>(`/materials/${m.id}/pick`, { picked, operatorId }),
@@ -42,7 +60,7 @@ export default function Picking() {
 
   return (
     <>
-      <PageHeader title="Almoxarifado" subtitle="Separe o material de cada etapa antes dela começar. A separação é sempre da quantidade total." />
+      <PageHeader title="Almoxarifado" subtitle="A separação tira o material da placa e leva para a entrada do posto; a etapa consome quando começa. Sem o material na entrada, a etapa fica bloqueada." />
       <ErrorBox error={list.error ?? res.error} />
 
       <div className="queue-layout">
@@ -89,7 +107,8 @@ export default function Picking() {
                   ? <div className="row small muted"><Avatar name={me.name} /> Separando como <strong>{me.name}</strong> ({me.registration})</div>
                   : <div className="warn-box" style={{ margin: 0 }}><Icon name="alert" size={16} /> Escolha quem está separando, para registrar no histórico.</div>}
               </div>
-              <StepGroups order={order.data} onPick={pick} onPickStep={pickStep} />
+              <StepGroups order={order.data} sources={sources.data ?? []} onPick={pick} onPickStep={pickStep} onScan={setScanFor} />
+              {scanFor && <ScanDialog title={`Ler a placa de ${scanFor.code}`} onText={(text) => void pickFromPlate(scanFor, text)} onClose={() => setScanFor(null)} />}
             </>
           )}
         </section>
@@ -99,10 +118,12 @@ export default function Picking() {
 }
 
 /** Materials grouped by the step that consumes them, in routing order. */
-function StepGroups({ order, onPick, onPickStep }: {
+function StepGroups({ order, sources, onPick, onPickStep, onScan }: {
   order: OrderDetail;
+  sources: PickingSource[];
   onPick: (m: OrderMaterial, picked: boolean) => void;
   onPickStep: (operationId: number) => void;
+  onScan: (m: OrderMaterial) => void;
 }) {
   const groups = order.operations
     .map((op) => ({ op, materials: order.materials.filter((m) => m.operation_id === op.id) }))
@@ -130,20 +151,40 @@ function StepGroups({ order, onPick, onPickStep }: {
             </div>
             {materials.map((m) => {
               const done = m.qty_picked >= m.qty_required;
-              const short = !done && m.stock < m.qty_required;
+              const missingQty = m.qty_required - m.qty_picked;
+              const short = !done && m.stock < missingQty;
+              const source = sources.find((s) => s.order_material_id === m.id);
+              const noEntry = !done && Boolean(source?.destination_missing);
               return (
                 <div key={m.id} className={`mat-row ${done ? 'is-picked' : ''}`}>
                   <div>
                     <div className="strong"><span className="mono">{m.code}</span> {m.description}</div>
                     <div className={`small ${short ? 'qty-short' : 'muted'}`}>
-                      {done ? `separado por ${m.picked_by_name ?? '—'}` : `estoque ${fmtQty(m.stock)} ${m.unit}${short ? ' — insuficiente' : ''}`}
+                      {done
+                        ? `${m.consumed_qty > 0 ? 'consumido pela etapa' : `na entrada ${m.staged_location_code ?? ''}`} · separado por ${m.picked_by_name ?? '—'}`
+                        : `${m.qty_picked > 0 ? `separado ${fmtQty(m.qty_picked)} de ${fmtQty(m.qty_required)} · ` : ''}estoque ${fmtQty(m.stock)} ${m.unit}${short ? ' — insuficiente' : ''}`}
                     </div>
+                    {!done && source && !noEntry && (
+                      <div className="small pick-route">
+                        <span className="muted">tirar de </span>
+                        {source.sources.length === 0 ? <span className="qty-short">nenhuma placa</span> : source.sources.map((s, i) => (
+                          <span key={`${s.plate_code ?? 'solto'}-${i}`} className="chip chip-sm mono">{s.plate_code ? `${s.location_code} · placa ${s.plate_code}` : 'sem endereço'} · {fmtQty(s.qty)}</span>
+                        ))}
+                        <span className="muted"> → </span><span className="chip chip-sm mono">{source.destination_code}</span>
+                      </div>
+                    )}
+                    {noEntry && <div className="small qty-short">{source?.destination_missing}</div>}
                   </div>
                   <div className="mat-qty">{fmtQty(m.qty_required)} {m.unit}</div>
                   <div>
                     {done
                       ? <button type="button" className="btn btn-sm btn-ghost" disabled={started} title={started ? 'A etapa já começou' : 'Devolver ao estoque'} onClick={() => onPick(m, false)}><Icon name="undo" size={14} /> Desfazer</button>
-                      : <button type="button" className="btn btn-sm btn-ok" disabled={short} onClick={() => onPick(m, true)}><Icon name="check" size={14} /> Separar</button>}
+                      : (
+                        <span className="row" style={{ gap: 6 }}>
+                          <button type="button" className="btn btn-sm" disabled={noEntry || started} onClick={() => onScan(m)} title="Ler o QR da placa de onde o material sai"><Icon name="qr" size={14} /> Ler placa</button>
+                          <button type="button" className="btn btn-sm btn-ok" disabled={short || noEntry || started} onClick={() => onPick(m, true)} title="Tira das placas mais antigas"><Icon name="check" size={14} /> Separar</button>
+                        </span>
+                      )}
                   </div>
                 </div>
               );
