@@ -135,7 +135,8 @@ mostra as telas mais usadas por quem tá logado.
   A etapa seguinte libera assim que a anterior entrega alguma peça boa,
   e só aceita até o que chegou nela. Na **última etapa** pede o endereço de armazenagem (lista ou QR da
   prateleira): as peças boas viram uma placa de licença lá.
-- **Almoxarifado.** Separação por OP: tira da placa (lendo o QR dela, ou das mais antigas) e leva para o
+- **Almoxarifado.** Separação por OP: para cada material mostra **retirar** quanto, de qual endereço e placa, e
+  **levar para** qual entrada de posto (saldo sem placa e falta de estoque aparecem também). Tira da placa (lendo o QR dela, ou das mais antigas) e leva para o
   endereço de consumo da etapa (ex.: ENTRADA_SOLDA). A etapa consome o material quando começa.
 - **Estoque.** Saldo, onde o item está (endereços), saldo ainda sem endereço, bloqueado, reservado, disponível,
   separado e a produzir; no detalhe, as placas, o que espera na entrada dos postos e as últimas movimentações.

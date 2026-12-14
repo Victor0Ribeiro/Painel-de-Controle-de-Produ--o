@@ -6,6 +6,7 @@ import { checkDigit, classifyScan, groupCode, isValidCode } from '../server/doma
 import { finishOperation, pickAll, pickMaterial, reopenOperation, startOperation } from '../server/domain/execution.ts';
 import { addressLoose, splitPlate, takeStock } from '../server/domain/inventory.ts';
 import { listMovements } from '../server/domain/movements.ts';
+import { pickingSources } from '../server/domain/plates.ts';
 import { createOrder, getOrder, type OrderDetail } from '../server/domain/orders.ts';
 import { getItemStock } from '../server/domain/stock.ts';
 import { badgeAgent, itemId, runOrder, seededDb, stockOf, TEST_SECRET } from './helpers.ts';
@@ -168,6 +169,23 @@ describe('placas de licença', () => {
     detail = await getOrder(db, order.id);
     expect(detail.materials.find((m) => m.code === '000912')).toMatchObject({ consumed_qty: 0, qty_picked: 20 });
     expect(await listMovements(db, { orderId: order.id, type: 'ESTORNO_CONSUMO' })).toHaveLength(1);
+  });
+
+  it('mostra para a separação de onde tirar, quanto e para onde levar', async () => {
+    const db = await seededDb();
+    const chapa = await itemId(db, '000912');
+    const { code } = await tx(db, (t) => addressLoose(t, { itemId: chapa, qty: 15, locationCode: 'ALMOX' }));
+    const order = await newBench(db); // corte usa 20 kg de chapa
+    const material = order.materials.find((m) => m.code === '000912');
+    const route = (await pickingSources(db, order.id)).find((s) => s.order_material_id === material?.id);
+    expect(route).toMatchObject({
+      destination_code: 'ENTRADA_CORTE',
+      destination_missing: null,
+      sources: [{ plate_code: code, location_code: 'ALMOX', qty: 15 }, { plate_code: null, location_code: null, qty: 5 }],
+    });
+    await run(db, "UPDATE mrp.locations SET active = 0 WHERE code = 'ENTRADA_CORTE'");
+    const blocked = (await pickingSources(db, order.id)).find((s) => s.order_material_id === material?.id);
+    expect(blocked?.destination_missing).toMatch(/endereço de consumo/);
   });
 
   it('placa com menos do que falta: separa o que ela tem e o resto fica pendente', async () => {

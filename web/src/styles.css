@@ -1248,4 +1248,12 @@ a.acc-metric:hover { border-color: var(--border-strong); transform: translateY(-
 .chip.chip-sm:hover { border-color: var(--border-strong); color: var(--text-2); background: var(--surface); }
 .chip.chip-warn, .chip.chip-warn:hover { border-color: var(--warning, #d97706); color: var(--warning, #b45309); }
 .chip.chip-danger, .chip.chip-danger:hover { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
-.pick-route { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.pick-route { display: grid; gap: 4px; margin-top: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); font-size: .86rem; }
+.pick-move { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pick-move > .icon { color: var(--muted); flex: none; }
+.pick-step { display: grid; gap: 2px; }
+.pick-step + .pick-step { border-top: 1px dashed var(--border); padding-top: 4px; }
+.pick-step .icon { color: var(--accent); vertical-align: -2px; }
+.pick-label { color: var(--muted); font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.pick-done { color: var(--ok, #15803d); }
+.pick-done > .icon { color: inherit; }

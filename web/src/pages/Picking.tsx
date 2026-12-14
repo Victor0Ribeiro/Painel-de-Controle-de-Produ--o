@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { classifyScan } from '../../../server/domain/codes.ts';
+import { classifyScan, groupCode } from '../../../server/domain/codes.ts';
 import type { PickingSource } from '../../../server/domain/inventory-types.ts';
 import type { OrderDetail, OrderMaterial, OrderRow } from '../../../server/domain/orders.ts';
 import { ScanDialog } from '../components/LocationPicker.tsx';
@@ -117,6 +117,40 @@ export default function Picking() {
   );
 }
 
+/**
+ * Picking instruction of one material: each move as "take N from location · plate → bring to the step entry",
+ * oldest plates first, then the balance that has no plate yet; what is already at the entry and any shortage.
+ */
+function PickRoute({ material: m, source }: { material: OrderMaterial; source: PickingSource }) {
+  const missing = m.qty_required - m.qty_picked;
+  const covered = source.sources.reduce((sum, s) => sum + s.qty, 0);
+  const lacking = missing - covered;
+  const to = source.destination_code ?? '—';
+  return (
+    <div className="pick-route">
+      {m.qty_picked > 0 && (
+        <div className="pick-move pick-done"><Icon name="check" size={14} /> Já em <strong className="mono">{m.staged_location_code ?? to}</strong>: {fmtQty(m.qty_picked)} {m.unit}</div>
+      )}
+      {source.sources.map((s, i) => (
+        <div key={`${s.plate_code ?? 'solto'}-${i}`} className="pick-step">
+          <div>
+            <span className="pick-label">Retirar</span> <strong>{fmtQty(s.qty)} {m.unit}</strong>{' '}
+            {s.plate_code ? (
+              <>de <strong className="mono">{s.location_code}</strong> · placa <Link className="mono" to={`/placas/${s.plate_code}`}>{groupCode(s.plate_code)}</Link></>
+            ) : (
+              <>do <strong>saldo sem placa</strong> <span className="muted">(sem endereço — <Link to={`/placas?enderecar=${m.item_id}`}>endereçar</Link>)</span></>
+            )}
+          </div>
+          <div><Icon name="arrowRight" size={14} /> <span className="pick-label">Levar para</span> <strong className="mono">{to}</strong></div>
+        </div>
+      ))}
+      {lacking > 1e-9 && (
+        <div className="pick-move qty-short"><Icon name="alert" size={14} /> Faltam {fmtQty(lacking)} {m.unit} no estoque livre{covered > 0 ? ': leia a placa para separar o que há; o resto fica pendente' : ''}.</div>
+      )}
+    </div>
+  );
+}
+
 /** Materials grouped by the step that consumes them, in routing order. */
 function StepGroups({ order, sources, onPick, onPickStep, onScan }: {
   order: OrderDetail;
@@ -164,15 +198,7 @@ function StepGroups({ order, sources, onPick, onPickStep, onScan }: {
                         ? `${m.consumed_qty > 0 ? 'consumido pela etapa' : `na entrada ${m.staged_location_code ?? ''}`} · separado por ${m.picked_by_name ?? '—'}`
                         : `${m.qty_picked > 0 ? `separado ${fmtQty(m.qty_picked)} de ${fmtQty(m.qty_required)} · ` : ''}estoque ${fmtQty(m.stock)} ${m.unit}${short ? ' — insuficiente' : ''}`}
                     </div>
-                    {!done && source && !noEntry && (
-                      <div className="small pick-route">
-                        <span className="muted">tirar de </span>
-                        {source.sources.length === 0 ? <span className="qty-short">nenhuma placa</span> : source.sources.map((s, i) => (
-                          <span key={`${s.plate_code ?? 'solto'}-${i}`} className="chip chip-sm mono">{s.plate_code ? `${s.location_code} · placa ${s.plate_code}` : 'sem endereço'} · {fmtQty(s.qty)}</span>
-                        ))}
-                        <span className="muted"> → </span><span className="chip chip-sm mono">{source.destination_code}</span>
-                      </div>
-                    )}
+                    {!done && !started && source && !noEntry && <PickRoute material={m} source={source} />}
                     {noEntry && <div className="small qty-short">{source?.destination_missing}</div>}
                   </div>
                   <div className="mat-qty">{fmtQty(m.qty_required)} {m.unit}</div>
