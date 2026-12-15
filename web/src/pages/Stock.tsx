@@ -15,6 +15,7 @@ const MATCHES: Record<StockSituation, (r: StockRow) => boolean> = {
   RESERVADO: (r) => r.reserved > 0,
   SEPARADO: (r) => r.picked > 0,
   SEM_ESTOQUE: (r) => r.stock <= 0,
+  SEM_ENDERECO: (r) => r.loose > 0,
 };
 
 function situationOf(r: StockRow): { label: string; className: string } {
@@ -68,6 +69,7 @@ export default function Stock() {
           { value: 'RESERVADO', label: 'Reservados', count: count('RESERVADO') },
           { value: 'SEPARADO', label: 'Separados', count: count('SEPARADO') },
           { value: 'SEM_ESTOQUE', label: 'Sem estoque', count: count('SEM_ESTOQUE') },
+          { value: 'SEM_ENDERECO', label: 'Sem endereço', count: count('SEM_ENDERECO') },
         ]}
       />
 

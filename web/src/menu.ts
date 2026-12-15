@@ -53,6 +53,7 @@ export const MENU_AREAS: MenuArea[] = [
       { to: '/recebimento', label: 'Recebimento', short: 'Receber', rank: 7, icon: 'download', access: 'receiving.read', hint: 'Conferir notas e dar entrada' },
       { to: '/estoque', label: 'Estoque', icon: 'warehouse', end: true, access: 'stock.read', hint: 'Saldo, onde está e separado' },
       { to: '/placas', label: 'Placas de licença', icon: 'tag', access: 'stock.read', hint: 'Ler, transferir, dividir e etiquetar' },
+      { to: '/placas/mutirao', label: 'Mutirão de endereçamento', icon: 'pin', access: 'plates.move', hint: 'Pôr o saldo sem placa nas prateleiras' },
       { to: '/movimentacoes', label: 'Movimentações', icon: 'history', access: 'stock.read', hint: 'Histórico de entradas, saídas e transferências' },
       { to: '/enderecos', label: 'Endereços', icon: 'pin', access: 'stock.read', hint: 'Armazenagem e entradas de posto' },
       { to: '/estoque/ajustes', label: 'Ajustes de estoque', icon: 'pencil', access: 'stock.adjust.request', hint: 'Pedir ou aprovar ajuste de saldo' },

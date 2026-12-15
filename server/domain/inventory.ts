@@ -51,7 +51,7 @@ export async function recordMovement(t: Db, m: MovementInput): Promise<void> {
   let after: number;
   if (Math.abs(delta) > EPSILON) {
     const rows = await all<{ stock: number }>(
-      t, 'UPDATE mrp.items SET stock = stock + ? WHERE id = ? AND stock + ? > ? RETURNING stock', delta, m.itemId, delta, -EPSILON,
+      t, 'UPDATE mrp.items SET stock = ROUND((stock + ?)::numeric, 4)::double precision WHERE id = ? AND stock + ? > ? RETURNING stock', delta, m.itemId, delta, -EPSILON,
     );
     if (rows.length === 0) {
       const item = await one<{ code: string; stock: number; unit: string }>(t, 'SELECT code, stock, unit FROM mrp.items WHERE id = ?', m.itemId);
@@ -526,7 +526,7 @@ export async function pickForMaterial(t: Db, m: MaterialForPick, plateCode?: str
     toLocationId: destination.id, refs: { orderId: m.order_id, operationId: m.operation_id, orderMaterialId: m.id },
   });
   const qty = round(taken.reduce((sum, piece) => sum + piece.qty, 0));
-  await run(t, 'UPDATE mrp.order_materials SET qty_picked = qty_picked + ?, staged_location_id = ? WHERE id = ?', qty, destination.id, m.id);
+  await run(t, 'UPDATE mrp.order_materials SET qty_picked = ROUND((qty_picked + ?)::numeric, 4)::double precision, staged_location_id = ? WHERE id = ?', qty, destination.id, m.id);
   return { taken, destination };
 }
 

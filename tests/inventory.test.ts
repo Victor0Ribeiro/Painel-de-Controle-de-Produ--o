@@ -4,7 +4,7 @@ import type { Db } from '../server/db.ts';
 import { all, one, run, todayStamp, tx } from '../server/domain/common.ts';
 import { checkDigit, classifyScan, groupCode, isValidCode } from '../server/domain/codes.ts';
 import { finishOperation, pickAll, pickMaterial, reopenOperation, startOperation } from '../server/domain/execution.ts';
-import { addressLoose, splitPlate, takeStock } from '../server/domain/inventory.ts';
+import { addressLoose, recordMovement, splitPlate, takeStock } from '../server/domain/inventory.ts';
 import { listMovements } from '../server/domain/movements.ts';
 import { pickingSources } from '../server/domain/plates.ts';
 import { createOrder, getOrder, type OrderDetail } from '../server/domain/orders.ts';
@@ -334,5 +334,17 @@ describe('placas de licença', () => {
     await expect(finishOperation(db, last.id)).rejects.toThrow(/última etapa/);
     await expect(finishOperation(db, last.id, { storageLocation: 'NAO_EXISTE' })).rejects.toThrow(/NAO_EXISTE/);
     expect((await finishOperation(db, last.id, { storageLocation: 'EXPEDICAO' })).plates[0]).toMatchObject({ location_code: 'EXPEDICAO' });
+  });
+});
+
+describe('saldo sem resíduo de arredondamento', () => {
+  it('somar e tirar frações (4,88 + 4,88 + 2,44 …) volta a zero exato', async () => {
+    const db = await seededDb();
+    const id = await itemId(db, '000912');
+    const start = await stockOf(db, '000912');
+    const parts = [4.88, 4.88, 4.88, 2.44, 2.44, 2.44, 0.1, 0.2];
+    for (const qty of parts) await recordMovement(db, { type: 'AJUSTE', itemId: id, qty, stockDelta: qty });
+    for (const qty of parts) await recordMovement(db, { type: 'AJUSTE', itemId: id, qty, stockDelta: -qty });
+    expect(await stockOf(db, '000912')).toBe(start);
   });
 });

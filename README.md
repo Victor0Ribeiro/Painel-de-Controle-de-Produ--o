@@ -143,6 +143,8 @@ mostra as telas mais usadas por quem tá logado.
   separado e a produzir; no detalhe, as placas, o que espera na entrada dos postos e as últimas movimentações.
 - **Placas de licença.** Cada volume tem uma placa de **11 dígitos sorteados** com item, quantidade e endereço.
   Ler, transferir (inteira ou parte), dividir, endereçar o saldo antigo, pedir ajuste e imprimir etiqueta.
+- **Mutirão de endereçamento.** Escolhe ou lê o endereço da prateleira e cria, item a item, a placa do saldo que
+  ainda está sem endereço; as etiquetas das placas criadas saem juntas. No Estoque, a aba **Sem endereço** mostra o que falta.
 - **Movimentações.** Histórico de tudo: saldo inicial, recebimento, produção, separação, devolução, consumo,
   expedição, transferência, divisão, ajuste e manutenção, com documento, endereços, placa e quem fez.
   Filtros e exportação em CSV.

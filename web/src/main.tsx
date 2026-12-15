@@ -78,6 +78,7 @@ const LocationDetail = screen(() => import('./pages/Locations.tsx').then((m) => 
 const Plates = screen(() => import('./pages/Plates.tsx'));
 const PlateDetail = screen(() => import('./pages/Plates.tsx').then((m) => ({ default: m.PlateDetailPage })));
 const Movements = screen(() => import('./pages/Movements.tsx'));
+const AddressDrive = screen(() => import('./pages/AddressDrive.tsx'));
 const PlateLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.PlateLabels })));
 const LocationLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.LocationLabels })));
 
@@ -94,6 +95,7 @@ const SCREEN_ELEMENTS: Record<string, ReactElement> = {
   '/estoque': <Stock />,
   '/estoque/ajustes': <StockAdjustments />,
   '/placas': <Plates />,
+  '/placas/mutirao': <AddressDrive />,
   '/enderecos': <Locations />,
   '/movimentacoes': <Movements />,
   '/fornecedores': <Suppliers />,

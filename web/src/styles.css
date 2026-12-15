@@ -1267,3 +1267,8 @@ a.acc-metric:hover { border-color: var(--border-strong); transform: translateY(-
 .wizard-arrow { color: var(--accent); margin: 4px 0; }
 .wizard-arrow .icon { transform: rotate(90deg); }
 @media (max-width: 520px) { .wizard-actions { grid-template-columns: 1fr; } }
+.drive-list { display: grid; gap: 8px; margin-top: 10px; }
+.drive-row { display: grid; grid-template-columns: 1fr 120px auto; gap: 10px; align-items: end; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.drive-item { min-width: 0; align-self: center; }
+.drive-qty { display: grid; gap: 2px; }
+@media (max-width: 640px) { .drive-row { grid-template-columns: 1fr 1fr; } .drive-item { grid-column: 1 / -1; } }

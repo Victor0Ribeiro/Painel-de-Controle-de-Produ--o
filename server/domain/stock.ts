@@ -8,7 +8,7 @@ import { listPlates, stagedMaterials } from './plates.ts';
 /** Orders that still hold material: picked material is in production, unpicked is reserved. */
 const OPEN = "('ABERTA','EM_SEPARACAO','EM_PRODUCAO')";
 
-export const STOCK_SITUATIONS = ['FALTA', 'RESERVADO', 'SEPARADO', 'SEM_ESTOQUE'] as const;
+export const STOCK_SITUATIONS = ['FALTA', 'RESERVADO', 'SEPARADO', 'SEM_ESTOQUE', 'SEM_ENDERECO'] as const;
 export type StockSituation = (typeof STOCK_SITUATIONS)[number];
 
 export interface StockRow {
@@ -128,6 +128,7 @@ const MATCHES: Record<StockSituation, (row: StockRow) => boolean> = {
   RESERVADO: (row) => row.reserved > 0,
   SEPARADO: (row) => row.picked > 0,
   SEM_ESTOQUE: (row) => row.stock <= 0,
+  SEM_ENDERECO: (row) => row.loose > 0,
 };
 
 /** Stock position of every item, with reservations and picked quantities from open orders. */
