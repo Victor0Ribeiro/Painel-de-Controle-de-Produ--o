@@ -257,6 +257,8 @@ export interface TakeInput {
   allowPartial?: boolean;
   /** Without a plate: plates at this location go first (e.g. EXPEDICAO when shipping). */
   preferLocationCode?: string | null;
+  /** Take only from the balance without plate, as much as there is up to `qty` (picking step by step). */
+  looseOnly?: boolean;
   toLocationId?: number | null;
   refs?: MovementRefs;
 }
@@ -270,7 +272,9 @@ export async function takeStock(t: Db, input: TakeInput): Promise<Taken[]> {
   if (wanted <= EPSILON) return [];
   const item = await one<{ code: string; unit: string; stock: number }>(t, 'SELECT code, unit, stock FROM mrp.items WHERE id = ? FOR UPDATE', input.itemId);
   if (!item) throw notFound('Item');
-  const pieces = input.plateCode ? await fromPlate(t, input, item.code) : await fromFreeStock(t, input, item);
+  const pieces = input.plateCode
+    ? await fromPlate(t, input, item.code)
+    : input.looseOnly ? await fromLoose(t, input, item) : await fromFreeStock(t, input, item);
   for (const piece of pieces) {
     if (piece.plateId !== null) {
       const plate = await lockPlate(t, piece.plateId);
@@ -294,6 +298,12 @@ async function fromPlate(t: Db, input: TakeInput, itemCode: string): Promise<Tak
     throw conflict(`A placa ${plate.code} tem ${round(plate.qty)} ${plate.unit}; precisa de ${wanted}.`);
   }
   return [{ plateId: plate.id, plateCode: plate.code, locationId: plate.location_id, locationCode: plate.location_code, qty: round(Math.min(plate.qty, wanted)) }];
+}
+
+async function fromLoose(t: Db, input: TakeInput, item: { code: string; unit: string }): Promise<Taken[]> {
+  const loose = await looseQty(t, input.itemId);
+  if (loose <= EPSILON) throw conflict(`${item.code} não tem saldo sem placa: leia a placa de onde o material sai.`);
+  return [{ plateId: null, plateCode: null, locationId: null, locationCode: null, qty: round(Math.min(loose, input.qty)) }];
 }
 
 async function fromFreeStock(t: Db, input: TakeInput, item: { code: string; unit: string; stock: number }): Promise<Taken[]> {
@@ -506,13 +516,13 @@ export interface MaterialForPick {
  * Picks what is still missing of a material (from one plate, or plates oldest first) and leaves it at the
  * consumption location of the step that uses it. With a plate it may pick only part (what the plate has).
  */
-export async function pickForMaterial(t: Db, m: MaterialForPick, plateCode?: string | null): Promise<{ taken: Taken[]; destination: LocationRow }> {
+export async function pickForMaterial(t: Db, m: MaterialForPick, plateCode?: string | null, looseOnly = false): Promise<{ taken: Taken[]; destination: LocationRow }> {
   const left = round(m.qty_required - m.qty_picked);
   if (m.operation_id === null) throw conflict('Este material não está ligado a nenhuma etapa da OP.');
   const destination = await consumptionLocationFor(t, m.operation_id);
   if (left <= EPSILON) return { taken: [], destination };
   const taken = await takeStock(t, {
-    itemId: m.item_id, qty: left, type: 'SEPARACAO', plateCode: plateCode ?? null, allowPartial: Boolean(plateCode),
+    itemId: m.item_id, qty: left, type: 'SEPARACAO', plateCode: plateCode ?? null, allowPartial: Boolean(plateCode), looseOnly: !plateCode && looseOnly,
     toLocationId: destination.id, refs: { orderId: m.order_id, operationId: m.operation_id, orderMaterialId: m.id },
   });
   const qty = round(taken.reduce((sum, piece) => sum + piece.qty, 0));

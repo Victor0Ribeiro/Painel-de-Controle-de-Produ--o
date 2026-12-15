@@ -471,16 +471,17 @@ async function getMaterial(db: Db, materialId: number): Promise<MaterialState> {
 
 /**
  * Picks (picked = true) or un-picks a material. Without a plate it picks everything missing (plates oldest
- * first); with a plate it takes what that plate has, up to what is missing.
+ * first); with a plate it takes what that plate has, up to what is missing; with `loose` only the balance
+ * without plate (as much as there is).
  */
-export async function pickMaterial(db: Db, materialId: number, input: { picked: boolean; operatorId?: number | null; plateCode?: string | null }): Promise<OrderDetail> {
+export async function pickMaterial(db: Db, materialId: number, input: { picked: boolean; operatorId?: number | null; plateCode?: string | null; loose?: boolean }): Promise<OrderDetail> {
   const { order_id: orderId } = await getMaterial(db, materialId);
   const operatorId = input.operatorId ?? null;
   await tx(db, async (t) => {
     await lockOrder(t, orderId);
     await assertOrderOpen(t, orderId);
     const material = await getMaterial(t, materialId);
-    if (input.picked) await applyPick(t, material, operatorId, input.plateCode ?? null);
+    if (input.picked) await applyPick(t, material, operatorId, input.plateCode ?? null, input.loose ?? false);
     else await applyUnpick(t, material, operatorId);
     await syncSeparation(t, orderId);
     await recomputeOrderStatus(t, orderId);
@@ -509,12 +510,12 @@ export async function pickAll(db: Db, orderId: number, operatorId: number | null
   return getOrder(db, orderId);
 }
 
-async function applyPick(db: Db, material: MaterialState, operatorId: number | null, plateCode: string | null = null): Promise<void> {
+async function applyPick(db: Db, material: MaterialState, operatorId: number | null, plateCode: string | null = null, looseOnly = false): Promise<void> {
   if (material.qty_required - material.qty_picked <= EPSILON) return;
   if (material.operation_status && material.operation_status !== 'PENDENTE') {
     throw conflict(`${material.operation_name ?? 'A etapa'} já começou; o material dela não pode mais ser separado.`);
   }
-  const { taken, destination } = await pickForMaterial(db, material, plateCode);
+  const { taken, destination } = await pickForMaterial(db, material, plateCode, looseOnly);
   const qty = roundQty(taken.reduce((sum, piece) => sum + piece.qty, 0));
   await run(db, 'UPDATE mrp.order_materials SET picked_by = ?, picked_at = ? WHERE id = ?', operatorId, nowStamp(), material.id);
   const from = taken.map((piece) => (piece.plateCode ? `placa ${piece.plateCode} (${piece.locationCode})` : 'saldo sem endereço')).join(', ');

@@ -188,6 +188,22 @@ describe('placas de licença', () => {
     expect(blocked?.destination_missing).toMatch(/endereço de consumo/);
   });
 
+  it('separação passo a passo: primeiro a placa, depois só o saldo sem placa', async () => {
+    const db = await seededDb();
+    const chapa = await itemId(db, '000912');
+    const { code } = await tx(db, (t) => addressLoose(t, { itemId: chapa, qty: 15, locationCode: 'ALMOX' }));
+    const second = await tx(db, (t) => addressLoose(t, { itemId: chapa, qty: 50, locationCode: 'ALMOX' }));
+    const order = await newBench(db); // corte usa 20 kg de chapa
+    const material = order.materials.find((m) => m.code === '000912');
+    let after = await pickMaterial(db, material?.id ?? 0, { picked: true, plateCode: code });
+    expect(after.materials.find((m) => m.code === '000912')).toMatchObject({ qty_picked: 15 });
+    after = await pickMaterial(db, material?.id ?? 0, { picked: true, loose: true });
+    expect(after.materials.find((m) => m.code === '000912')).toMatchObject({ qty_picked: 20, staged_location_code: 'ENTRADA_CORTE' });
+    expect(await plateOf(db, second.code)).toMatchObject({ qty: 50 });
+    const moves = await listMovements(db, { orderId: order.id, type: 'SEPARACAO' });
+    expect(moves.map((m) => [m.plate_code, m.from_location_code, m.qty])).toEqual([[null, null, 5], [code, 'ALMOX', 15]]);
+  });
+
   it('placa com menos do que falta: separa o que ela tem e o resto fica pendente', async () => {
     const db = await seededDb();
     const chapa = await itemId(db, '000912');

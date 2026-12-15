@@ -261,7 +261,7 @@ export const shipSchema = z.object({
 export const periodQuery = z.object({ from: date, to: date });
 
 /** Picking is all-or-nothing: the full required quantity is picked or the pick is undone. */
-export const pickSchema = z.object({ picked: z.boolean(), operatorId: optionalId, plateCode: text(20).nullable().optional() });
+export const pickSchema = z.object({ picked: z.boolean(), operatorId: optionalId, plateCode: text(20).nullable().optional(), loose: z.boolean().optional() });
 export const pickAllSchema = z.object({ operatorId: optionalId, operationId: optionalId });
 
 export const reorderSchema = z.object({ operationIds: z.array(id).max(500) });
