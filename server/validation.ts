@@ -12,6 +12,7 @@ import { SALES_STATUSES } from './domain/sales.ts';
 import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ADJUSTMENT_REASONS, ADJUSTMENT_STATUSES, RECEIPT_STATUSES } from './domain/supply-types.ts';
 import { LOCATION_KINDS, MOVEMENT_TYPES } from './domain/inventory-types.ts';
+import { NOTE_LINK_PATTERN } from './domain/codes.ts';
 import { ROLES } from './permissions.ts';
 
 const id = z.coerce.number().int().positive();
@@ -521,3 +522,20 @@ export const movementQuery = z.object({
   offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
 });
 export const stepCodeParam = z.string().regex(/^\d{14}$/, 'O código da etapa tem 14 dígitos.');
+
+/* ---------- personal notes ---------- */
+
+const noteLink = text(200).regex(NOTE_LINK_PATTERN, 'Só é possível ligar a uma tela do próprio sistema').nullable().optional();
+export const noteThreadSchema = z.object({
+  title: text(80).min(1, 'Dê um título à anotação'),
+  body: text(2000).optional(),
+  linkPath: noteLink,
+  linkLabel: text(80).nullable().optional(),
+});
+export const noteThreadUpdateSchema = z.object({
+  title: text(80).min(1, 'Dê um título à anotação').optional(),
+  pinned: z.boolean().optional(),
+  done: z.boolean().optional(),
+});
+export const noteEntrySchema = z.object({ body: text(2000).min(1, 'Escreva alguma coisa') });
+export const noteQuery = z.object({ done: z.enum(['0', '1']).optional(), q: text(80).optional() });

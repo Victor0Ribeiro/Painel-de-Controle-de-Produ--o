@@ -85,3 +85,6 @@ function classifyDigits(digits: string, expected?: 'step' | 'plate'): ScanResult
   if (!isValidCode(digits, length)) return { kind: 'invalid', reason: 'Código digitado errado (o dígito verificador não confere).' };
   return { kind, code: digits };
 }
+
+/** Link of a personal note: only an address inside the system (/ordens/12), never another site or a script. */
+export const NOTE_LINK_PATTERN = /^\/(?!\/)[A-Za-z0-9/_?=&.%-]*$/;

@@ -10,6 +10,7 @@ import { bottomScreens, currentScreen, HOME_SCREEN, visibleAreas } from './menu.
 import { applyTheme, nextTheme, readTheme, THEME_KEY, type ThemeMode } from './theme.ts';
 import { usePersisted } from './usePersisted.ts';
 import { OfflineReports } from './components/OfflineReports.tsx';
+import { NotesButton } from './components/NotesButton.tsx';
 import { registerServiceWorker } from './pwa.ts';
 // The Inter font is served from this site (no trip to Google before the first paint).
 import '@fontsource-variable/inter';
@@ -300,6 +301,7 @@ function Shell() {
           </Suspense>
         </main>
       </div>
+      {me && <NotesButton userId={me.id} />}
 
       <nav className="bottom-nav" aria-label="Atalhos">
         {bottom.map((item) => (

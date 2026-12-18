@@ -78,6 +78,12 @@ no celular, e o sistema lembra quais ficaram abertas. A área e a tela em que vo
 e no PC o topo da página mostra o caminho (ex.: *Planejamento › Ordens de produção*). No celular, a barra de baixo
 mostra as telas mais usadas por quem tá logado.
 
+**Minhas anotações.** Um botão flutuante, em todas as telas, abre as anotações pessoais de quem está logado. Ninguém
+mais vê, nem o master. Cada anotação é uma conversa: você escreve e cada mensagem fica com data e hora. Dá para
+fixar no topo, marcar como resolvida, buscar e ligar a anotação à tela em que você está (ex.: a OP-000041), com um
+atalho de volta para ela. Arraste o botão para o canto que preferir; cada aparelho lembra o seu. As anotações
+ficam no servidor, então o que foi escrito no PC aparece no celular.
+
 - **Início.** A primeira tela é uma caixa "sanfona" por área, só das áreas do perfil da pessoa. Fechada, a caixa
   já mostra os avisos (pedidos esperando aprovação, OPs atrasadas, notas a conferir, chamados urgentes…); aberta,
   mostra os números e os atalhos da área. As caixas com aviso abrem sozinhas na primeira vez, e depois o sistema
