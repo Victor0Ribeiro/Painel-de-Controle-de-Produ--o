@@ -4,11 +4,17 @@ import type { TaskSummary } from '../../../server/domain/tasks-types.ts';
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { Icon } from '../components/icons.tsx';
+import { PushToggle } from '../components/MaintenanceUi.tsx';
 import { TaskCard, useCanCreateTasks } from '../components/TaskUi.tsx';
 import { Empty, ErrorBox, PageHeader, Tabs, useLoad } from '../components/ui.tsx';
 import { daysFromToday, today } from '../format.ts';
 
 type View = 'atribuidas' | 'criadas';
+
+const TASK_PUSH_HINTS = {
+  off: 'Receba no celular as tarefas passadas para você, comentários e, de manhã, o que está atrasado ou vence hoje.',
+  on: 'Este aparelho recebe os avisos das suas tarefas.',
+};
 const NEXT_DAYS = 7;
 
 interface Group { key: string; title: string; tone?: string; rows: TaskSummary[] }
@@ -46,7 +52,12 @@ export default function MyTasks() {
       <PageHeader
         title="Minhas tarefas"
         subtitle="O que foi atribuído a você, pelo prazo. Toque numa tarefa para marcar as subtarefas e mudar a situação."
-        actions={canCreate ? <Link to="/tarefas/nova" className="btn btn-primary"><Icon name="plus" size={16} /> Nova tarefa</Link> : undefined}
+        actions={(
+          <>
+            <PushToggle hints={TASK_PUSH_HINTS} />
+            {canCreate && <Link to="/tarefas/nova" className="btn btn-primary"><Icon name="plus" size={16} /> Nova tarefa</Link>}
+          </>
+        )}
       />
       {canCreate && (
         <div style={{ marginBottom: 12 }}>

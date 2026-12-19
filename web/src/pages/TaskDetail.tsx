@@ -6,9 +6,9 @@ import {
 } from '../../../server/domain/tasks-types.ts';
 import { api } from '../api.ts';
 import { Icon, type IconName } from '../components/icons.tsx';
-import { AssigneeStack, DueTag, ScopeBar, TaskStatusBadge } from '../components/TaskUi.tsx';
+import { AssigneeStack, DueTag, ScopeBar, TaskStatusBadge, useCanCreateTasks } from '../components/TaskUi.tsx';
 import { attempt, ConfirmDialog, ErrorBox, Modal, PageHeader, PriorityBadge, useLoad } from '../components/ui.tsx';
-import { fmtDateTime, PRIORITY_LABEL } from '../format.ts';
+import { fmtDate, fmtDateTime, PRIORITY_LABEL } from '../format.ts';
 
 const EVENT_ICON: Record<TaskEvent['kind'], IconName> = {
   CRIADA: 'plus', EDITADA: 'pencil', STATUS: 'transfer', ATRIBUIDA: 'users', SUBTAREFA: 'listCheck', COMENTARIO: 'note',
@@ -137,6 +137,7 @@ export default function TaskDetail() {
   const navigate = useNavigate();
   const load = useLoad(() => api.get<Task>(`/tasks/${id}`), `task-${id}`);
   const [deleting, setDeleting] = useState(false);
+  const canCreate = useCanCreateTasks();
   const task = load.data;
   if (!task) return <><ErrorBox error={load.error} />{!load.error && <p className="empty">Carregando…</p>}</>;
   const update = (patch: Partial<Task>) => load.setData({ ...task, ...patch });
@@ -152,6 +153,7 @@ export default function TaskDetail() {
         subtitle={`${task.code} · criada por ${task.created_by_name ?? '—'} em ${fmtDateTime(task.created_at)}${task.done_at ? ` · feita em ${fmtDateTime(task.done_at)}` : ''}`}
         actions={task.permissions.manage ? (
           <>
+            {canCreate && <Link to={`/tarefas/modelos/novo?de=${task.id}`} className="btn" title="Guardar esta tarefa como modelo, para repetir ou criar de novo"><Icon name="rotate" size={16} /> Salvar como modelo</Link>}
             <Link to={`/tarefas/${task.id}/editar`} className="btn"><Icon name="pencil" size={16} /> Editar</Link>
             <button type="button" className="btn btn-danger" onClick={() => setDeleting(true)} aria-label="Apagar tarefa"><Icon name="trash" size={16} /></button>
           </>
@@ -173,10 +175,14 @@ export default function TaskDetail() {
           <dl>
             <dt>Pessoas</dt>
             <dd>{task.assignees.length ? <><AssigneeStack people={task.assignees} max={6} /><span className="small">{task.assignees.map((a) => a.name).join(', ')}</span></> : <span className="muted">Ninguém ainda</span>}</dd>
+            {task.start_date && <><dt>Início</dt><dd>{fmtDate(task.start_date)}</dd></>}
             <dt>Prazo</dt><dd>{task.due_date ? <DueTag due={task.due_date} status={task.status} /> : <span className="muted">Sem prazo</span>}</dd>
             <dt>Prioridade</dt><dd><PriorityBadge priority={task.priority} />{task.priority === 2 && PRIORITY_LABEL[2]}</dd>
             <dt>Escopo</dt><dd>{task.scope_id ? <Link to={`/tarefas/escopos/${task.scope_id}`}>{task.scope_title}</Link> : <span className="muted">Sem escopo</span>}</dd>
             <dt>Setor</dt><dd>{task.sector_name ?? <span className="muted">Sem setor</span>}</dd>
+            {task.template_title && (
+              <><dt>Modelo</dt><dd>{canCreate ? <Link to="/tarefas/modelos">{task.template_title}</Link> : task.template_title}</dd></>
+            )}
             <dt>Quem vê</dt><dd title={TASK_VISIBILITY_HINT[task.visibility]}>{TASK_VISIBILITY_LABEL[task.visibility]}<div className="muted small">{TASK_VISIBILITY_HINT[task.visibility]}</div></dd>
           </dl>
         </aside>

@@ -13,7 +13,7 @@ import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ADJUSTMENT_REASONS, ADJUSTMENT_STATUSES, RECEIPT_STATUSES } from './domain/supply-types.ts';
 import { LOCATION_KINDS, MOVEMENT_TYPES } from './domain/inventory-types.ts';
 import { NOTE_LINK_PATTERN } from './domain/codes.ts';
-import { TASK_PRIORITIES, TASK_STATUSES, TASK_VISIBILITIES } from './domain/tasks-types.ts';
+import { TASK_PRIORITIES, TASK_REPEATS, TASK_STATUSES, TASK_VISIBILITIES } from './domain/tasks-types.ts';
 import { ROLES } from './permissions.ts';
 
 const id = z.coerce.number().int().positive();
@@ -558,14 +558,24 @@ export const taskSchema = z.object({
   scopeId: optionalId,
   priority: z.coerce.number().int().min(TASK_PRIORITIES[0]).max(TASK_PRIORITIES[TASK_PRIORITIES.length - 1], 'Prioridade inválida'),
   dueDate: date.nullable().optional(),
+  startDate: date.nullable().optional(),
   sectorId: optionalId,
   visibility: z.enum(TASK_VISIBILITIES),
   assigneeIds: z.array(id).max(30, 'No máximo 30 pessoas numa tarefa'),
   linkPath: noteLink,
   linkLabel: text(80).nullable().optional(),
 });
-export const taskCreateSchema = taskSchema.extend({
-  items: z.array(text(200).min(1, 'Subtarefa vazia')).max(100, 'No máximo 100 subtarefas').optional(),
+const taskItems = z.array(text(200).min(1, 'Subtarefa vazia')).max(100, 'No máximo 100 subtarefas');
+export const taskCreateSchema = taskSchema.extend({ items: taskItems.optional(), templateId: optionalId });
+export const taskTemplateSchema = taskSchema.omit({ dueDate: true, startDate: true, linkPath: true, linkLabel: true }).extend({
+  title: text(120).min(1, 'Dê um título ao modelo'),
+  dueDays: z.coerce.number().int().min(0, 'Prazo inválido').max(365, 'Prazo de até 365 dias').nullable().optional(),
+  items: taskItems.optional(),
+  repeat: z.enum(TASK_REPEATS),
+  weekdays: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
+  monthDay: z.coerce.number().int().min(1, 'Dia do mês inválido').max(31, 'Dia do mês inválido').nullable().optional(),
+  startsOn: date.nullable().optional(),
+  paused: z.boolean().optional(),
 });
 export const taskStatusSchema = z.object({ status: z.enum(TASK_STATUSES), note: text(300).optional() });
 export const taskItemSchema = z.object({ body: text(200).min(1, 'Escreva a subtarefa') });

@@ -4,8 +4,8 @@ import { all, nowStamp, run } from './common.ts';
 import { URGENCY_LABEL, type MaintenanceDetail } from './maintenance-types.ts';
 
 /*
- * Phone notifications (Web Push) for urgent maintenance tickets. The maintenance team turns them on
- * per phone; a ticket that stopped production or risks safety reaches every phone of the team.
+ * Phone notifications (Web Push). Anyone may turn them on per phone. Urgent maintenance tickets reach every
+ * phone of the maintenance team; tasks reach the people involved (task-notify.ts).
  * Keys come from VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY (generate once with `npx web-push generate-vapid-keys`).
  */
 
@@ -72,13 +72,35 @@ export function urgentMessage(order: Pick<MaintenanceDetail, 'id' | 'number' | '
  */
 export async function notifyUrgent(db: Db, push: PushService, order: Parameters<typeof urgentMessage>[0]): Promise<number> {
   if (!push.send || !isUrgent(order.urgency)) return 0;
-  const send = push.send;
-  const subscriptions = await all<{ id: number; endpoint: string; p256dh: string; auth: string }>(
+  const subscriptions = await all<StoredSubscription>(
     db,
     `SELECT s.id, s.endpoint, s.p256dh, s.auth FROM mrp.push_subscriptions s JOIN mrp.operators o ON o.id = s.operator_id
      WHERE o.active = 1 AND (o.is_master = 1 OR EXISTS (SELECT 1 FROM mrp.operator_roles r WHERE r.operator_id = o.id AND r.role = 'MANUTENCAO'))`,
   );
-  const message = urgentMessage(order);
+  return deliver(db, push, subscriptions, urgentMessage(order));
+}
+
+/** Sends one message to every phone of these people (active ones). Returns how many phones got it. */
+export async function notifyPeople(db: Db, push: PushService, personIds: number[], message: PushMessage): Promise<number> {
+  const ids = [...new Set(personIds)];
+  if (!push.send || ids.length === 0) return 0;
+  const subscriptions = await all<StoredSubscription>(
+    db,
+    `SELECT s.id, s.endpoint, s.p256dh, s.auth FROM mrp.push_subscriptions s JOIN mrp.operators o ON o.id = s.operator_id
+     WHERE o.active = 1 AND s.operator_id IN (${ids.map(() => '?').join(', ')})`,
+    ...ids,
+  );
+  return deliver(db, push, subscriptions, message);
+}
+
+interface StoredSubscription { id: number; endpoint: string; p256dh: string; auth: string }
+
+/**
+ * Never fails the request that triggered it: a phone that is gone is forgotten, anything else is only logged.
+ */
+async function deliver(db: Db, push: PushService, subscriptions: StoredSubscription[], message: PushMessage): Promise<number> {
+  const send = push.send;
+  if (!send || subscriptions.length === 0) return 0;
   const results = await Promise.allSettled(subscriptions.map(async (s) => {
     const timeout = new Promise<number>((_, reject) => setTimeout(() => reject(new Error('tempo esgotado')), SEND_TIMEOUT_MS));
     const status = await Promise.race([send({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, message), timeout]);

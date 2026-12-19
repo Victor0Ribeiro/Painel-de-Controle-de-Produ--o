@@ -103,6 +103,11 @@ export const MENU_AREAS: MenuArea[] = [
       { to: '/tarefas', label: 'Quadro de tarefas', icon: 'layers', access: () => true, hint: 'A fazer, fazendo, aguardando e feitas' },
       { to: '/tarefas/minhas', label: 'Minhas tarefas', icon: 'user', access: () => true, hint: 'O que foi atribuído a mim' },
       { to: '/tarefas/escopos', label: 'Escopos', icon: 'target', access: () => true, hint: 'Projetos e o progresso de cada um' },
+      { to: '/tarefas/linha-do-tempo', label: 'Linha do tempo', icon: 'calendar', access: () => true, hint: 'Do início ao prazo de cada tarefa' },
+      {
+        to: '/tarefas/modelos', label: 'Modelos e repetições', icon: 'rotate', hint: 'Tarefas que voltam sempre',
+        access: (me) => me.capabilities.includes('tasks.manage') || me.ledSectorId !== null,
+      },
     ],
   },
   {

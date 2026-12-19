@@ -15,6 +15,8 @@ import { AppError, all, badRequest, one, type SqlParam } from './common.ts';
 
 export interface TaskViewer {
   id: number;
+  /** Shown in the phone alerts ("Paula comentou…"). */
+  name: string;
   /** The sector the person belongs to. */
   sectorId: number | null;
   /** The sector the person leads, if any. */
@@ -26,8 +28,8 @@ export interface TaskViewer {
 export const forbidden = (message: string): AppError => new AppError(403, message);
 
 export async function loadViewer(db: Db, user: Principal & { id: number; ledSectorId: number | null }): Promise<TaskViewer> {
-  const row = await one<{ sector_id: number | null }>(db, 'SELECT sector_id FROM mrp.operators WHERE id = ?', user.id);
-  return { id: user.id, sectorId: row?.sector_id ?? null, ledSectorId: user.ledSectorId, manager: can(user, 'tasks.manage') };
+  const row = await one<{ sector_id: number | null; name: string }>(db, 'SELECT sector_id, name FROM mrp.operators WHERE id = ?', user.id);
+  return { id: user.id, name: row?.name ?? '', sectorId: row?.sector_id ?? null, ledSectorId: user.ledSectorId, manager: can(user, 'tasks.manage') };
 }
 
 export const canCreate = (v: TaskViewer): boolean => v.manager || v.ledSectorId !== null;

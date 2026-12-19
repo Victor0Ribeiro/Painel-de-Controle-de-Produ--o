@@ -161,13 +161,15 @@ describe('aviso no celular', () => {
     const { sent, service } = fakePush();
     const { operator, tech, laser } = await setup(service);
     const subscription = { endpoint: 'https://push.example/abc', keys: { p256dh: 'chave', auth: 'segredo' } };
-    expect((await operator.post('/api/push/subscribe').send(subscription)).status).toBe(403);
+    // Anyone may turn alerts on (tasks use them too), but urgent tickets reach only the maintenance team.
+    expect((await operator.post('/api/push/subscribe').send({ ...subscription, endpoint: 'https://push.example/operador' })).status).toBe(201);
     expect((await tech.get('/api/push/key')).body).toEqual({ publicKey: 'chave-publica-de-teste' });
     expect((await tech.post('/api/push/subscribe').send(subscription)).status).toBe(201);
     await operator.post('/api/maintenance').send({ machineId: laser, urgency: 'SEGUE_PRODUZINDO', type: 'CORRETIVA', reportedCause: 'DESGASTE', description: 'Ruído' });
     expect(sent).toHaveLength(0);
     await operator.post('/api/maintenance').send({ machineId: laser, urgency: 'PAROU_PRODUCAO', type: 'CORRETIVA', reportedCause: 'FALHA_ELETRICA', description: 'Não liga' });
     expect(sent).toHaveLength(1);
+    expect(sent[0]!.endpoint).toBe('https://push.example/abc');
     expect(sent[0]!.message).toMatchObject({ title: 'OM-000002 — Parou a produção', url: expect.stringMatching(/^\/manutencao\/\d+$/) });
     expect(sent[0]!.message.body).toContain('MAQ-001');
   });

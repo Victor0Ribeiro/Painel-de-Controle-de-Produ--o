@@ -26,6 +26,7 @@ import { notesRoutes } from './notes-routes.ts';
 import { tasksRoutes } from './tasks-routes.ts';
 import { SECURITY_HEADERS } from './csp.ts';
 import { pushFromEnv, type PushService } from './domain/push.ts';
+import { maybeRunTaskJobs } from './domain/task-jobs.ts';
 import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
 import * as v from './validation.ts';
 
@@ -252,10 +253,15 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, db_ms: Math.round(performance.now() - started), region: process.env.VERCEL_REGION ?? null });
   });
+  const push = options.push ?? pushFromEnv();
   app.use('/api/auth', authRoutes(db, secret, options.limiter));
   app.use('/api', requireAuth(db, secret));
-  // Home page: numbers per area, limited to what this person's profile shows.
-  app.get('/api/home', async (_req, res) => { res.json(await homeSummary(db, currentUser(res))); });
+  // Home page: numbers per area, limited to what this person's profile shows. Opening it also runs the tasks'
+  // routine (repeating tasks, morning summary on the phone).
+  app.get('/api/home', async (_req, res) => {
+    await maybeRunTaskJobs(db, push);
+    res.json(await homeSummary(db, currentUser(res)));
+  });
   app.use('/api/items', itemRoutes(db, storage));
   app.use('/api', catalogRoutes(db, storage));
   app.use('/api/orders', orderRoutes(db));
@@ -269,8 +275,8 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api', inventoryRoutes(db));
   app.use('/api', floorRoutes(db));
   app.use('/api/notes', notesRoutes(db, storage));
-  app.use('/api', tasksRoutes(db));
-  app.use('/api', maintenanceRoutes(db, storage, options.push ?? pushFromEnv()));
+  app.use('/api', tasksRoutes(db, push));
+  app.use('/api', maintenanceRoutes(db, storage, push));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });
 

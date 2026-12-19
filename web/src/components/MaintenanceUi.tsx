@@ -129,8 +129,12 @@ const PUSH_HINT: Record<PushState, string> = {
   on: 'Este aparelho recebe os chamados urgentes.',
 };
 
-/** Turns on/off the phone notification of urgent tickets for this device (maintenance team). */
-export function PushToggle() {
+/**
+ * Turns on/off the phone notifications for this device. One sign-up serves everything: urgent tickets (only the
+ * maintenance team gets them) and tasks (only the people involved). `hints` words it for the screen it is on.
+ */
+export function PushToggle({ hints }: { hints?: Partial<Record<PushState, string>> } = {}) {
+  const hint = { ...PUSH_HINT, ...hints };
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { pushState().then(setState).catch(() => setState('unsupported')); }, []);
@@ -140,7 +144,7 @@ export function PushToggle() {
     try {
       const next = state === 'on' ? await disablePush() : await enablePush();
       setState(next);
-      toast(next === 'on' ? 'Avisos ligados neste aparelho' : next === 'off' ? 'Avisos desligados neste aparelho' : PUSH_HINT[next], next === 'on' || next === 'off' ? 'ok' : 'error');
+      toast(next === 'on' ? 'Avisos ligados neste aparelho' : next === 'off' ? 'Avisos desligados neste aparelho' : hint[next], next === 'on' || next === 'off' ? 'ok' : 'error');
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'error');
     } finally {
@@ -149,7 +153,7 @@ export function PushToggle() {
   };
   const canToggle = state === 'on' || state === 'off';
   return (
-    <button type="button" className={`btn ${state === 'on' ? 'btn-ok' : ''}`} title={PUSH_HINT[state]} disabled={busy || !canToggle} onClick={() => void toggle()}>
+    <button type="button" className={`btn ${state === 'on' ? 'btn-ok' : ''}`} title={hint[state]} disabled={busy || !canToggle} onClick={() => void toggle()}>
       <Icon name="alert" size={15} /> {state === 'on' ? 'Avisos ligados' : 'Ativar avisos'}
     </button>
   );

@@ -196,6 +196,11 @@ ficam no servidor, então o que foi escrito no PC aparece no celular.
   pessoa, e **Minhas tarefas** agrupadas por prazo. Só líderes de setor, PPCP e TI criam e atribuem (o líder, só
   no próprio setor). Cada tarefa é pública, só do time ou só dos atribuídos; quem foi atribuído muda o status e
   marca subtarefas, e todo mundo que vê comenta. Tudo fica no histórico. Uma anotação pessoal pode **virar tarefa**.
+- **Modelos e repetições.** Uma tarefa que volta sempre vira modelo: cria-se com um toque, ou o sistema cria
+  sozinho toda semana (nos dias marcados) ou todo mês. Enquanto a anterior não está feita, não cria outra.
+- **Linha do tempo.** Barras do início ao prazo de cada tarefa, por escopo, pessoa ou setor.
+- **Avisos no celular.** Quem liga os avisos em "Minhas tarefas" recebe as tarefas passadas para si, os
+  comentários, a mudança de situação das que criou e, a partir das 7h, um resumo do que está atrasado ou vence hoje.
 
 **Gestão**
 - **Indicadores de qualidade.** FPY, % de retrabalho e % de refugo no período, com a pizza das peças e as tabelas

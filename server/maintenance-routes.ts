@@ -128,13 +128,14 @@ export function maintenanceRoutes(db: Db, storage: FileStorage, pushService: pus
     res.json(await maintenance.closeMaintenance(db, paramId(req), v.parse(v.maintenanceCloseSchema, req.body), requester(res)));
   });
 
-  // Phone alerts for urgent tickets (maintenance team).
-  r.get('/push/key', work, (_req, res) => { res.json({ publicKey: pushService.publicKey }); });
-  r.post('/push/subscribe', work, async (req, res) => {
+  // Phone alerts: anyone turns them on for their own phone. Urgent tickets go only to the maintenance team;
+  // tasks go only to the people involved in them.
+  r.get('/push/key', (_req, res) => { res.json({ publicKey: pushService.publicKey }); });
+  r.post('/push/subscribe', async (req, res) => {
     await push.saveSubscription(db, currentUser(res).id, v.parse(v.pushSubscriptionSchema, req.body));
     res.status(201).json({ ok: true });
   });
-  r.post('/push/unsubscribe', work, async (req, res) => {
+  r.post('/push/unsubscribe', async (req, res) => {
     await push.removeSubscription(db, currentUser(res).id, v.parse(v.pushUnsubscribeSchema, req.body).endpoint);
     res.json({ ok: true });
   });

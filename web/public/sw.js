@@ -51,7 +51,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  let data = { title: 'Manutenção', body: 'Novo chamado urgente', url: '/manutencao', tag: 'mrp' };
+  let data = { title: 'MRP Bancadas', body: 'Você tem um aviso novo', url: '/', tag: 'mrp' };
   try { data = { ...data, ...event.data.json() }; } catch { /* keeps the default text */ }
   event.waitUntil(self.registration.showNotification(data.title, {
     body: data.body, tag: data.tag, renotify: true, requireInteraction: true, data: { url: data.url },
@@ -61,7 +61,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/manutencao';
+  const target = (event.notification.data && event.notification.data.url) || '/';
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       for (const client of windows) {

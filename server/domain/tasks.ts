@@ -1,5 +1,6 @@
 import type { Db } from '../db.ts';
 import { all, badRequest, insert, nowStamp, one, run, tx, type SqlParam } from './common.ts';
+import { assignedNotice, commentNotice, statusNotice, type TaskOutbox } from './task-notify.ts';
 import { canCreate, checkAssignees, forbidden, resolveSector, taskAccess, visibleTask, type TaskViewer } from './tasks-access.ts';
 import {
   TASK_STATUS_LABEL, taskCode, type TaskDetail, type TaskEvent, type TaskEventKind, type TaskItem, type TaskMeta, type TaskPerson,
@@ -17,8 +18,8 @@ const MAX_ITEMS = 100;
 const RECENT_DONE_DAYS = 30;
 
 const SUMMARY_SELECT = `
-  SELECT t.id, t.title, t.status, t.priority, t.due_date, t.visibility, t.sector_id, s.name AS sector_name,
-         t.scope_id, sc.title AS scope_title, t.created_by, t.updated_at, t.done_at,
+  SELECT t.id, t.title, t.status, t.priority, t.due_date, t.start_date, t.visibility, t.sector_id, s.name AS sector_name,
+         t.scope_id, sc.title AS scope_title, t.created_by, t.created_at, t.updated_at, t.done_at, t.template_id,
          (SELECT COUNT(*) FROM mrp.task_items i WHERE i.task_id = t.id)::int AS items_total,
          (SELECT COUNT(*) FROM mrp.task_items i WHERE i.task_id = t.id AND i.done_at IS NOT NULL)::int AS items_done,
          (SELECT COUNT(*) FROM mrp.task_events e WHERE e.task_id = t.id AND e.kind = 'COMENTARIO')::int AS comments
@@ -94,10 +95,10 @@ export async function myOpenCount(db: Db, personId: number): Promise<number> {
 export async function getTask(db: Db, v: TaskViewer, id: number): Promise<TaskDetail> {
   const access = await taskAccess(db, v, id);
   const [summary] = await withAssignees(db, await all<SummaryRow>(db, `${SUMMARY_SELECT} WHERE t.id = ?`, id));
-  const extra = await one<{ description: string | null; link_path: string | null; link_label: string | null; created_at: string; created_by_name: string | null }>(
+  const extra = await one<{ description: string | null; link_path: string | null; link_label: string | null; created_by_name: string | null; template_title: string | null }>(
     db,
-    `SELECT t.description, t.link_path, t.link_label, t.created_at, o.name AS created_by_name
-     FROM mrp.tasks t LEFT JOIN mrp.operators o ON o.id = t.created_by WHERE t.id = ?`,
+    `SELECT t.description, t.link_path, t.link_label, o.name AS created_by_name, tt.title AS template_title
+     FROM mrp.tasks t LEFT JOIN mrp.operators o ON o.id = t.created_by LEFT JOIN mrp.task_templates tt ON tt.id = t.template_id WHERE t.id = ?`,
     id,
   );
   const [items, events] = await Promise.all([
@@ -117,7 +118,7 @@ export async function getTask(db: Db, v: TaskViewer, id: number): Promise<TaskDe
   return { ...summary!, ...extra!, items, events, permissions: { manage: access.manage, work: access.work } };
 }
 
-const logTask = (db: Db, taskId: number, kind: TaskEventKind, message: string, operatorId: number, now = nowStamp()) =>
+const logTask = (db: Db, taskId: number, kind: TaskEventKind, message: string, operatorId: number | null, now = nowStamp()) =>
   run(db, 'INSERT INTO mrp.task_events (task_id, kind, message, operator_id, created_at) VALUES (?, ?, ?, ?, ?)', taskId, kind, message.slice(0, 2000), operatorId, now);
 
 const touch = (db: Db, taskId: number, now: string) => run(db, 'UPDATE mrp.tasks SET updated_at = ? WHERE id = ?', now, taskId);
@@ -128,6 +129,7 @@ export interface TaskInput {
   scopeId?: number | null;
   priority: number;
   dueDate?: string | null;
+  startDate?: string | null;
   sectorId?: number | null;
   visibility: TaskVisibility;
   assigneeIds: number[];
@@ -136,9 +138,9 @@ export interface TaskInput {
 }
 
 /** Scopes a leader may put tasks in: their sector's, their own and the ones without a sector. */
-const SCOPE_FOR_LEADER = '(sector_id IS NULL OR sector_id = ? OR created_by = ?)';
+export const SCOPE_FOR_LEADER = '(sector_id IS NULL OR sector_id = ? OR created_by = ?)';
 
-async function checkScope(db: Db, v: TaskViewer, scopeId: number | null | undefined): Promise<void> {
+export async function checkScope(db: Db, v: TaskViewer, scopeId: number | null | undefined): Promise<void> {
   if (!scopeId) return;
   const scope = await one<{ closed_at: string | null }>(
     db, `SELECT closed_at FROM mrp.task_scopes WHERE id = ? ${v.manager ? '' : `AND ${SCOPE_FOR_LEADER}`}`, scopeId, ...(v.manager ? [] : [v.ledSectorId, v.id]),
@@ -147,89 +149,131 @@ async function checkScope(db: Db, v: TaskViewer, scopeId: number | null | undefi
   if (scope.closed_at) throw badRequest('Este escopo está encerrado: reabra-o para pôr tarefas nele.');
 }
 
-function checkVisibility(visibility: TaskVisibility, sectorId: number | null): void {
+export function checkVisibility(visibility: TaskVisibility, sectorId: number | null): void {
   if (visibility === 'TIME' && sectorId === null) throw badRequest('Escolha o setor: uma tarefa "só do time" precisa de um time.');
+}
+
+function checkDates(start: string | null | undefined, due: string | null | undefined): void {
+  if (start && due && start > due) throw badRequest('O início não pode ser depois do prazo.');
 }
 
 const names = (people: TaskPerson[]) => people.map((p) => p.name).join(', ');
 
-export function createTask(db: Db, v: TaskViewer, input: TaskInput & { items?: string[] }): Promise<TaskDetail> {
+/** A task as it is stored; permissions were checked by whoever calls insertTask. */
+export interface NewTask {
+  scopeId: number | null;
+  title: string;
+  description: string | null;
+  priority: number;
+  dueDate: string | null;
+  startDate: string | null;
+  sectorId: number | null;
+  visibility: TaskVisibility;
+  linkPath: string | null;
+  linkLabel: string | null;
+  templateId?: number | null;
+  /** The date of a repeating template this task is for (one task per date). */
+  occurrence?: string | null;
+  createdBy: number | null;
+}
+
+/** Inserts a task with its people and subtasks and the first lines of its history. */
+export async function insertTask(t: Db, task: NewTask, people: TaskPerson[], itemBodies: string[], createdMessage: string, actorId: number | null): Promise<number> {
+  const now = nowStamp();
+  const id = await insert(
+    t,
+    `INSERT INTO mrp.tasks (scope_id, title, description, priority, due_date, start_date, sector_id, visibility, link_path, link_label,
+       template_id, occurrence, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    task.scopeId, task.title, task.description, task.priority, task.dueDate, task.startDate, task.sectorId, task.visibility,
+    task.linkPath, task.linkPath ? task.linkLabel : null, task.templateId ?? null, task.occurrence ?? null, task.createdBy, now, now,
+  );
+  for (const p of people) await run(t, 'INSERT INTO mrp.task_assignees (task_id, operator_id) VALUES (?, ?)', id, p.id);
+  const items = itemBodies.map((b) => b.trim()).filter(Boolean).slice(0, MAX_ITEMS);
+  for (const [index, body] of items.entries()) {
+    await run(t, 'INSERT INTO mrp.task_items (task_id, body, position, created_at) VALUES (?, ?, ?, ?)', id, body, index + 1, now);
+  }
+  await logTask(t, id, 'CRIADA', createdMessage, actorId, now);
+  if (people.length) await logTask(t, id, 'ATRIBUIDA', `Atribuída a ${names(people)}`, actorId, now);
+  return id;
+}
+
+export function createTask(
+  db: Db, v: TaskViewer, input: TaskInput & { items?: string[]; templateId?: number | null }, outbox?: TaskOutbox,
+): Promise<TaskDetail> {
   if (!canCreate(v)) throw forbidden('Só líderes de setor, PPCP e TI criam tarefas.');
   return tx(db, async (t) => {
     const sectorId = resolveSector(v, input.sectorId);
     checkVisibility(input.visibility, sectorId);
+    checkDates(input.startDate, input.dueDate);
     await checkScope(t, v, input.scopeId);
     const people = await checkAssignees(t, v, input.assigneeIds);
-    const now = nowStamp();
-    const link = input.linkPath?.trim() || null;
-    const id = await insert(
-      t,
-      `INSERT INTO mrp.tasks (scope_id, title, description, priority, due_date, sector_id, visibility, link_path, link_label, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      input.scopeId ?? null, input.title.trim(), input.description?.trim() || null, input.priority, input.dueDate || null, sectorId,
-      input.visibility, link, link ? input.linkLabel?.trim() || null : null, v.id, now, now,
-    );
-    for (const p of people) await run(t, 'INSERT INTO mrp.task_assignees (task_id, operator_id) VALUES (?, ?)', id, p.id);
-    const items = (input.items ?? []).map((b) => b.trim()).filter(Boolean).slice(0, MAX_ITEMS);
-    for (const [index, body] of items.entries()) {
-      await run(t, 'INSERT INTO mrp.task_items (task_id, body, position, created_at) VALUES (?, ?, ?, ?)', id, body, index + 1, now);
-    }
-    await logTask(t, id, 'CRIADA', 'Criou a tarefa', v.id, now);
-    if (people.length) await logTask(t, id, 'ATRIBUIDA', `Atribuída a ${names(people)}`, v.id, now);
+    const templateId = input.templateId
+      ? (await one<{ id: number }>(t, 'SELECT id FROM mrp.task_templates WHERE id = ?', input.templateId))?.id ?? null
+      : null;
+    const id = await insertTask(t, {
+      scopeId: input.scopeId ?? null, title: input.title.trim(), description: input.description?.trim() || null, priority: input.priority,
+      dueDate: input.dueDate || null, startDate: input.startDate || null, sectorId, visibility: input.visibility,
+      linkPath: input.linkPath?.trim() || null, linkLabel: input.linkLabel?.trim() || null, templateId, createdBy: v.id,
+    }, people, input.items ?? [], 'Criou a tarefa', v.id);
+    outbox?.push(assignedNotice({ id, title: input.title.trim(), due_date: input.dueDate }, people.map((p) => p.id), v));
     return getTask(t, v, id);
   });
 }
 
 interface StoredTask {
-  title: string; description: string | null; scope_id: number | null; priority: number; due_date: string | null;
+  title: string; description: string | null; scope_id: number | null; priority: number; due_date: string | null; start_date: string | null;
   sector_id: number | null; visibility: TaskVisibility; link_path: string | null; link_label: string | null;
 }
 
 /** Which fields an edit changes, in words for the history. */
 function changedFields(before: StoredTask, after: StoredTask): string[] {
   const labels: Array<[keyof StoredTask, string]> = [
-    ['title', 'título'], ['description', 'descrição'], ['scope_id', 'escopo'], ['priority', 'prioridade'], ['due_date', 'prazo'],
+    ['title', 'título'], ['description', 'descrição'], ['scope_id', 'escopo'], ['priority', 'prioridade'], ['due_date', 'prazo'], ['start_date', 'início'],
     ['sector_id', 'setor'], ['visibility', 'visibilidade'], ['link_path', 'tela ligada'],
   ];
   return labels.filter(([key]) => (before[key] ?? null) !== (after[key] ?? null)).map(([, label]) => label);
 }
 
-export function updateTask(db: Db, v: TaskViewer, id: number, input: TaskInput): Promise<TaskDetail> {
+export function updateTask(db: Db, v: TaskViewer, id: number, input: TaskInput, outbox?: TaskOutbox): Promise<TaskDetail> {
   return tx(db, async (t) => {
     const access = await taskAccess(t, v, id);
     if (!access.manage) throw forbidden('Só quem criou a tarefa, o líder do setor, PPCP ou TI editam a tarefa.');
     const before = (await one<StoredTask>(
-      t, 'SELECT title, description, scope_id, priority, due_date, sector_id, visibility, link_path, link_label FROM mrp.tasks WHERE id = ?', id,
+      t, 'SELECT title, description, scope_id, priority, due_date, start_date, sector_id, visibility, link_path, link_label FROM mrp.tasks WHERE id = ?', id,
     ))!;
     const sectorId = resolveSector(v, input.sectorId, before.sector_id);
     checkVisibility(input.visibility, sectorId);
+    checkDates(input.startDate, input.dueDate);
     if ((input.scopeId ?? null) !== before.scope_id) await checkScope(t, v, input.scopeId);
     const people = await checkAssignees(t, v, input.assigneeIds);
     const link = input.linkPath === undefined ? before.link_path : input.linkPath?.trim() || null;
     const after: StoredTask = {
       title: input.title.trim(), description: input.description?.trim() || null, scope_id: input.scopeId ?? null, priority: input.priority,
-      due_date: input.dueDate || null, sector_id: sectorId, visibility: input.visibility, link_path: link,
+      due_date: input.dueDate || null, start_date: input.startDate || null, sector_id: sectorId, visibility: input.visibility, link_path: link,
       link_label: link ? (input.linkLabel === undefined ? before.link_label : input.linkLabel?.trim() || null) : null,
     };
     const now = nowStamp();
     await run(
       t,
-      `UPDATE mrp.tasks SET title = ?, description = ?, scope_id = ?, priority = ?, due_date = ?, sector_id = ?, visibility = ?,
+      `UPDATE mrp.tasks SET title = ?, description = ?, scope_id = ?, priority = ?, due_date = ?, start_date = ?, sector_id = ?, visibility = ?,
        link_path = ?, link_label = ?, updated_at = ? WHERE id = ?`,
-      after.title, after.description, after.scope_id, after.priority, after.due_date, after.sector_id, after.visibility,
+      after.title, after.description, after.scope_id, after.priority, after.due_date, after.start_date, after.sector_id, after.visibility,
       after.link_path, after.link_label, now, id,
     );
     const changed = changedFields(before, after);
     if (changed.length) await logTask(t, id, 'EDITADA', `Alterou ${changed.join(', ')}`, v.id, now);
-    await reassign(t, v, id, access.assigneeIds, people, now);
+    const added = await reassign(t, v, id, access.assigneeIds, people, now);
+    if (added.length) outbox?.push(assignedNotice({ id, title: after.title, due_date: after.due_date }, added.map((p) => p.id), v));
     return getTask(t, v, id);
   });
 }
 
-async function reassign(db: Db, v: TaskViewer, id: number, currentIds: number[], people: TaskPerson[], now: string): Promise<void> {
+/** Applies the new list of people and returns who was added. */
+async function reassign(db: Db, v: TaskViewer, id: number, currentIds: number[], people: TaskPerson[], now: string): Promise<TaskPerson[]> {
   const added = people.filter((p) => !currentIds.includes(p.id));
   const removedIds = currentIds.filter((cid) => !people.some((p) => p.id === cid));
-  if (!added.length && !removedIds.length) return;
+  if (!added.length && !removedIds.length) return [];
   const removed = removedIds.length
     ? await all<TaskPerson>(db, `SELECT id, name FROM mrp.operators WHERE id IN (${removedIds.map(() => '?').join(', ')}) ORDER BY name`, ...removedIds)
     : [];
@@ -237,9 +281,10 @@ async function reassign(db: Db, v: TaskViewer, id: number, currentIds: number[],
   for (const p of added) await run(db, 'INSERT INTO mrp.task_assignees (task_id, operator_id) VALUES (?, ?)', id, p.id);
   const parts = [added.length ? `Atribuída a ${names(added)}` : '', removed.length ? `tirou ${names(removed)}` : ''].filter(Boolean);
   await logTask(db, id, 'ATRIBUIDA', parts.join('; '), v.id, now);
+  return added;
 }
 
-export function setStatus(db: Db, v: TaskViewer, id: number, input: { status: TaskStatus; note?: string }): Promise<TaskDetail> {
+export function setStatus(db: Db, v: TaskViewer, id: number, input: { status: TaskStatus; note?: string }, outbox?: TaskOutbox): Promise<TaskDetail> {
   return tx(db, async (t) => {
     const access = await taskAccess(t, v, id);
     if (!access.work) throw forbidden('Só quem foi atribuído (ou quem gere a tarefa) muda a situação dela.');
@@ -249,6 +294,7 @@ export function setStatus(db: Db, v: TaskViewer, id: number, input: { status: Ta
       await run(t, 'UPDATE mrp.tasks SET status = ?, done_at = ?, updated_at = ? WHERE id = ?', input.status, input.status === 'FEITA' ? now : null, now, id);
       const note = input.note?.trim();
       await logTask(t, id, 'STATUS', `${TASK_STATUS_LABEL[from]} → ${TASK_STATUS_LABEL[input.status]}${note ? ` — ${note}` : ''}`, v.id, now);
+      outbox?.push(statusNotice(access.row, access.row.created_by, v, from, input.status, note));
     }
     return getTask(t, v, id);
   });
@@ -322,11 +368,12 @@ export function deleteItem(db: Db, v: TaskViewer, taskId: number, itemId: number
 }
 
 /** Anyone who sees the task may comment on it. */
-export function addComment(db: Db, v: TaskViewer, taskId: number, message: string): Promise<TaskEvent> {
+export function addComment(db: Db, v: TaskViewer, taskId: number, message: string, outbox?: TaskOutbox): Promise<TaskEvent> {
   return tx(db, async (t) => {
-    await taskAccess(t, v, taskId);
+    const access = await taskAccess(t, v, taskId);
     const now = nowStamp();
     await logTask(t, taskId, 'COMENTARIO', message.trim(), v.id, now);
+    outbox?.push(commentNotice(access.row, [access.row.created_by, ...access.assigneeIds], v, message.trim()));
     await touch(t, taskId, now);
     return (await one<TaskEvent>(
       t,

@@ -86,6 +86,9 @@ const TaskScopes = screen(() => import('./pages/TaskScopes.tsx'));
 const TaskScopePage = screen(() => import('./pages/TaskScopes.tsx').then((m) => ({ default: m.TaskScopePage })));
 const TaskDetail = screen(() => import('./pages/TaskDetail.tsx'));
 const TaskForm = screen(() => import('./pages/TaskForm.tsx'));
+const TaskTimeline = screen(() => import('./pages/TaskTimeline.tsx'));
+const TaskTemplates = screen(() => import('./pages/TaskTemplates.tsx'));
+const TaskTemplateForm = screen(() => import('./pages/TaskTemplateForm.tsx'));
 const PlateLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.PlateLabels })));
 const LocationLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.LocationLabels })));
 
@@ -130,6 +133,8 @@ const SCREEN_ELEMENTS: Record<string, ReactElement> = {
   '/tarefas': <TaskBoard />,
   '/tarefas/minhas': <MyTasks />,
   '/tarefas/escopos': <TaskScopes />,
+  '/tarefas/linha-do-tempo': <TaskTimeline />,
+  '/tarefas/modelos': <TaskTemplates />,
 };
 
 const THEME_LABEL: Record<ThemeMode, { label: string; icon: IconName }> = {
@@ -306,6 +311,8 @@ function Shell() {
             {can('maintenance.open') && <Route path="/manutencao/novo" element={<MaintenanceNew />} />}
             {can('maintenance.open') && <Route path="/manutencao/:id" element={<MaintenanceDetail />} />}
             <Route path="/tarefas/nova" element={<TaskForm />} />
+            <Route path="/tarefas/modelos/novo" element={<TaskTemplateForm />} />
+            <Route path="/tarefas/modelos/:id/editar" element={<TaskTemplateForm />} />
             <Route path="/tarefas/escopos/:id" element={<TaskScopePage />} />
             <Route path="/tarefas/:id/editar" element={<TaskForm />} />
             <Route path="/tarefas/:id" element={<TaskDetail />} />
