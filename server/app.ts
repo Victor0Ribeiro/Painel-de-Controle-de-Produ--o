@@ -267,7 +267,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api', supplyRoutes(db));
   app.use('/api', inventoryRoutes(db));
   app.use('/api', floorRoutes(db));
-  app.use('/api/notes', notesRoutes(db));
+  app.use('/api/notes', notesRoutes(db, storage));
   app.use('/api', maintenanceRoutes(db, storage, options.push ?? pushFromEnv()));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });

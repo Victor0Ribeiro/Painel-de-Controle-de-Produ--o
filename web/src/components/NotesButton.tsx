@@ -6,6 +6,7 @@ import { api } from '../api.ts';
 import { fmtDateTime } from '../format.ts';
 import { usePersisted } from '../usePersisted.ts';
 import { Icon } from './icons.tsx';
+import { AttachButton, AttachmentView, ChecklistBlock, ChecklistDraft, ChecklistProgress, uploadNoteFiles } from './NotesExtras.tsx';
 import { attempt } from './ui.tsx';
 
 type Corner = 'tl' | 'tr' | 'bl' | 'br';
@@ -126,7 +127,13 @@ function ThreadList({ onOpen, onNew, onClose, onCount }: { onOpen: (id: number) 
               {t.pinned === 1 && <Icon name="star" size={13} />} {t.title}
               <span className="muted small notes-item-time">{fmtDateTime(t.updated_at)}</span>
             </span>
-            {t.link_label && <span className="notes-link-chip"><Icon name="link" size={12} /> {t.link_label}</span>}
+            {(t.link_label || t.checklist_total > 0 || t.attachments > 0) && (
+              <span className="notes-item-chips">
+                {t.link_label && <span className="notes-link-chip"><Icon name="link" size={12} /> {t.link_label}</span>}
+                <ChecklistProgress done={t.checklist_done} total={t.checklist_total} />
+                {t.attachments > 0 && <span className="notes-attach-count" title={`${t.attachments} anexo(s)`}><Icon name="paperclip" size={12} /> {t.attachments}</span>}
+              </span>
+            )}
             <span className="muted small notes-item-preview">{t.last_body ?? 'sem mensagens'}{t.entries > 1 ? ` · ${t.entries} mensagens` : ''}</span>
           </button>
         ))}
@@ -153,13 +160,17 @@ function NewThread({ onBack, onCreated }: { onBack: () => void; onCreated: (id: 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [link, setLink] = useState(screen !== null);
+  const [checklist, setChecklist] = useState<string[] | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     const created = await attempt(() => api.post<NoteThreadDetail>('/notes', {
       title: title.trim(), body: body.trim() || undefined,
       linkPath: link && screen ? screen.path : null, linkLabel: link && screen ? screen.label : null,
+      checklist: checklist?.length ? checklist : undefined,
     }));
+    if (created && files.length) await uploadNoteFiles(created.id, files);
     setBusy(false);
     if (created) onCreated(created.id);
   };
@@ -172,13 +183,31 @@ function NewThread({ onBack, onCreated }: { onBack: () => void; onCreated: (id: 
       <form className="notes-body notes-form" onSubmit={(e) => { e.preventDefault(); if (title.trim()) void save(); }}>
         <input className="input" autoFocus maxLength={80} placeholder="Título (ex.: Pendências compras)" value={title} onChange={(e) => setTitle(e.target.value)} />
         <textarea className="input" rows={4} maxLength={2000} placeholder="Primeira anotação (opcional)" value={body} onChange={(e) => setBody(e.target.value)} />
+        {checklist !== null && <ChecklistDraft items={checklist} onChange={setChecklist} />}
+        {files.length > 0 && (
+          <ul className="notes-file-list">
+            {files.map((f, index) => (
+              <li key={`${index}-${f.name}`}>
+                <Icon name="paperclip" size={13} /> <span className="grow">{f.name}</span>
+                <button type="button" className="icon-btn" onClick={() => setFiles(files.filter((_, i) => i !== index))} aria-label={`Tirar ${f.name}`}><Icon name="x" size={14} /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="row notes-form-extras">
+          {checklist === null && (
+            <button type="button" className="btn btn-sm" onClick={() => setChecklist([])}><Icon name="listCheck" size={14} /> Checklist</button>
+          )}
+          <AttachButton onFiles={(picked) => setFiles([...files, ...picked])} />
+          <span className="muted small">Foto ou PDF</span>
+        </div>
         {screen && (
           <label className="row small notes-link-option">
             <input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} />
             Ligar a esta tela: <strong>{screen.label}</strong>
           </label>
         )}
-        <button type="submit" className="btn btn-primary" disabled={!title.trim() || busy}><Icon name="check" size={16} /> Criar</button>
+        <button type="submit" className="btn btn-primary" disabled={!title.trim() || busy}><Icon name="check" size={16} /> {busy && files.length ? 'Enviando anexos…' : 'Criar'}</button>
       </form>
     </>
   );
@@ -189,8 +218,16 @@ function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; o
   const [thread, setThread] = useState<NoteThreadDetail | null>(null);
   const [text, setText] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [showChecklist, setShowChecklist] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
-  useEffect(() => { void attempt(() => api.get<NoteThreadDetail>(`/notes/${id}`)).then((t) => (t ? setThread(t) : onBack())); }, [id, onBack]);
+  useEffect(() => {
+    void attempt(() => api.get<NoteThreadDetail>(`/notes/${id}`)).then((t) => {
+      if (!t) { onBack(); return; }
+      setThread(t);
+      setShowChecklist(t.checklist.length > 0);
+    });
+  }, [id, onBack]);
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [thread?.entries.length]);
   if (!thread) return <p className="muted small notes-empty">Carregando…</p>;
 
@@ -206,6 +243,15 @@ function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; o
     const entry = await attempt(() => api.post<NoteEntry>(`/notes/${id}/entries`, { body }));
     if (entry) setThread((t) => (t ? { ...t, entries: [...t.entries, entry] } : t));
     else setText(body);
+  };
+  const attach = async (files: File[]) => {
+    const caption = text.trim() || undefined;
+    setUploading(true);
+    const sent = await uploadNoteFiles(id, files, caption);
+    setUploading(false);
+    if (sent.length === 0) return;
+    if (caption) setText('');
+    setThread((t) => (t ? { ...t, entries: [...t.entries, ...sent] } : t));
   };
   const removeEntry = async (entryId: number) => {
     if ((await attempt(() => api.delete(`/notes/${id}/entries/${entryId}`))) === undefined) return;
@@ -229,6 +275,8 @@ function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; o
           ? <button type="button" className="notes-title" onClick={() => setEditing(thread.title)} title="Renomear">{thread.title}</button>
           : <input className="input input-sm" autoFocus maxLength={80} value={editing} onChange={(e) => setEditing(e.target.value)}
               onBlur={() => void saveTitle()} onKeyDown={(e) => { if (e.key === 'Enter') void saveTitle(); if (e.key === 'Escape') setEditing(null); }} />}
+        <button type="button" className={`icon-btn ${showChecklist ? 'is-on' : ''}`} onClick={() => setShowChecklist((s) => !s)}
+          aria-label={showChecklist ? 'Esconder checklist' : 'Mostrar checklist'} title="Checklist" aria-pressed={showChecklist}><Icon name="listCheck" size={17} /></button>
         <button type="button" className={`icon-btn ${thread.pinned ? 'is-on' : ''}`} onClick={() => void update({ pinned: !thread.pinned })}
           aria-label={thread.pinned ? 'Desafixar' : 'Fixar no topo'} title={thread.pinned ? 'Desafixar' : 'Fixar no topo'}><Icon name="star" size={17} /></button>
         <button type="button" className="icon-btn" onClick={() => void update({ done: !thread.done_at }).then((t) => { if (t?.done_at) onBack(); })}
@@ -242,11 +290,15 @@ function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; o
           <Icon name="link" size={14} /> Abrir {thread.link_label ?? thread.link_path}
         </button>
       )}
+      {showChecklist && (
+        <ChecklistBlock noteId={id} items={thread.checklist} onChange={(checklist) => setThread((t) => (t ? { ...t, checklist } : t))} />
+      )}
       <div className="notes-body notes-chat">
         {thread.entries.length === 0 && <p className="muted small notes-empty">Escreva abaixo a primeira anotação.</p>}
         {thread.entries.map((e) => (
           <div key={e.id} className="notes-bubble">
-            <div className="notes-bubble-text">{e.body}</div>
+            {e.attachment && <AttachmentView attachment={e.attachment} />}
+            {(!e.attachment || e.body !== e.attachment.file_name) && <div className="notes-bubble-text">{e.body}</div>}
             <div className="notes-bubble-meta">
               <span>{fmtDateTime(e.created_at)}</span>
               <button type="button" className="link-button" onClick={() => void removeEntry(e.id)} aria-label="Apagar mensagem">apagar</button>
@@ -256,7 +308,8 @@ function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; o
         <div ref={bottom} />
       </div>
       <form className="notes-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-        <textarea className="input" rows={2} maxLength={2000} placeholder="Escreva… (Enter envia, Shift+Enter quebra linha)" value={text}
+        <AttachButton onFiles={(files) => void attach(files)} disabled={uploading} />
+        <textarea className="input" rows={2} maxLength={2000} placeholder={uploading ? 'Enviando anexo…' : 'Escreva… (Enter envia, Shift+Enter quebra linha)'} value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} />
         <button type="submit" className="btn btn-primary" disabled={!text.trim()} aria-label="Enviar"><Icon name="send" size={16} /></button>

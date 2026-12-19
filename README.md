@@ -81,7 +81,9 @@ mostra as telas mais usadas por quem tá logado.
 **Minhas anotações.** Um botão flutuante, em todas as telas, abre as anotações pessoais de quem está logado. Ninguém
 mais vê, nem o master. Cada anotação é uma conversa: você escreve e cada mensagem fica com data e hora. Dá para
 fixar no topo, marcar como resolvida, buscar e ligar a anotação à tela em que você está (ex.: a OP-000041), com um
-atalho de volta para ela. Arraste o botão para o canto que preferir; cada aparelho lembra o seu. As anotações
+atalho de volta para ela. Cada anotação pode ter um checklist (marque os itens; a lista mostra quantos já foram
+feitos) e receber anexos pelo clipe: fotos (da câmera ou da galeria) e PDFs de até 20 MB, que aparecem na conversa
+e abrem em outra aba. Arraste o botão para o canto que preferir; cada aparelho lembra o seu. As anotações
 ficam no servidor, então o que foi escrito no PC aparece no celular.
 
 - **Início.** A primeira tela é uma caixa "sanfona" por área, só das áreas do perfil da pessoa. Fechada, a caixa

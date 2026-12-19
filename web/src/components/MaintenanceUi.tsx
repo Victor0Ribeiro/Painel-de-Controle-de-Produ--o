@@ -51,7 +51,7 @@ const MAX_SIDE = 1600;
 const JPEG_QUALITY = 0.82;
 
 /** Phone photos are large: scale them down to 1600 px JPEG before upload (keeps the original if it fails). */
-async function shrink(file: File): Promise<Blob> {
+export async function shrinkPhoto(file: File): Promise<Blob> {
   if (!file.type.startsWith('image/')) return file;
   try {
     const bitmap = await createImageBitmap(file);
@@ -69,7 +69,7 @@ async function shrink(file: File): Promise<Blob> {
 
 /** Asks the server for an upload link, sends the photo straight to the storage and records it. */
 export async function uploadMaintenancePhoto(orderId: number, file: File, stage: PhotoStage): Promise<MaintenanceDetail> {
-  const blob = await shrink(file);
+  const blob = await shrinkPhoto(file);
   const contentType = blob.type || file.type;
   const slot = await api.post<{ path: string; upload: UploadTarget }>(`/maintenance/${orderId}/photos/upload`, { contentType, size: blob.size, stage });
   const response = await fetch(slot.upload.url, { method: slot.upload.method, headers: slot.upload.headers, body: blob }).catch(() => null);

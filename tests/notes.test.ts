@@ -1,11 +1,16 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.ts';
+import { LocalStorage } from '../server/storage.ts';
 import { badgeAgent, seededDb, TEST_SECRET } from './helpers.ts';
 
 /** Seeded: Paula (9001) and Renan (9005) — each has only their own notes. */
 const setup = async () => {
   const db = await seededDb();
-  const app = createApp(db, { sessionSecret: TEST_SECRET });
+  const storage = new LocalStorage(await mkdtemp(join(tmpdir(), 'mrp-notes-')), TEST_SECRET);
+  const app = createApp(db, { sessionSecret: TEST_SECRET, storage });
   return { db, paula: await badgeAgent(app, '9001'), renan: await badgeAgent(app, '9005') };
 };
 
@@ -63,5 +68,49 @@ describe('anotações pessoais', () => {
     expect((await paula.get(`/api/notes/${note.id}`).expect(200)).body.entries).toEqual([]);
     await paula.delete(`/api/notes/${note.id}`).expect(204);
     await paula.get(`/api/notes/${note.id}`).expect(404);
+  });
+
+  it('checklist: cria junto com a anotação, adiciona, marca, edita e apaga; o resumo aparece na lista', async () => {
+    const { paula, renan } = await setup();
+    const note = (await paula.post('/api/notes').send({ title: 'Inventário', checklist: ['Contar parafusos', ' Contar porcas '] }).expect(201)).body;
+    expect(note.checklist.map((c: { body: string }) => c.body)).toEqual(['Contar parafusos', 'Contar porcas']);
+    const added = (await paula.post(`/api/notes/${note.id}/checklist`).send({ body: 'Lançar ajuste' }).expect(201)).body;
+    expect(added).toMatchObject({ body: 'Lançar ajuste', done_at: null });
+    const first = note.checklist[0];
+    expect((await paula.put(`/api/notes/${note.id}/checklist/${first.id}`).send({ done: true }).expect(200)).body.done_at).not.toBeNull();
+    await paula.put(`/api/notes/${note.id}/checklist/${added.id}`).send({ body: 'Lançar ajuste no sistema' }).expect(200);
+    const list = (await paula.get('/api/notes').expect(200)).body;
+    expect(list[0]).toMatchObject({ checklist_total: 3, checklist_done: 1 });
+    await paula.post(`/api/notes/${note.id}/checklist`).send({ body: '  ' }).expect(400);
+    await renan.post(`/api/notes/${note.id}/checklist`).send({ body: 'intruso' }).expect(404);
+    await renan.put(`/api/notes/${note.id}/checklist/${first.id}`).send({ done: false }).expect(404);
+    await renan.delete(`/api/notes/${note.id}/checklist/${first.id}`).expect(404);
+    await paula.delete(`/api/notes/${note.id}/checklist/${first.id}`).expect(204);
+    const detail = (await paula.get(`/api/notes/${note.id}`).expect(200)).body;
+    expect(detail.checklist.map((c: { body: string }) => c.body)).toEqual(['Contar porcas', 'Lançar ajuste no sistema']);
+  });
+
+  it('anexo: envia foto ou PDF como mensagem; só o dono abre; recusa outro tipo e caminho de outra anotação', async () => {
+    const { paula, renan } = await setup();
+    const note = (await paula.post('/api/notes').send({ title: 'Nota fiscal' }).expect(201)).body;
+    const other = (await paula.post('/api/notes').send({ title: 'Outra' }).expect(201)).body;
+    const pdf = Buffer.from('%PDF-1.4 teste');
+    const slot = (await paula.post(`/api/notes/${note.id}/attachments/upload`).send({ contentType: 'application/pdf', size: pdf.length }).expect(200)).body;
+    expect(slot.path).toMatch(new RegExp(`^notes/${note.id}/`));
+    await paula.put(slot.upload.url).set('Content-Type', 'application/pdf').send(pdf).expect(200);
+    await paula.post(`/api/notes/${other.id}/attachments`).send({ path: slot.path, fileName: 'nf.pdf' }).expect(400);
+    const entry = (await paula.post(`/api/notes/${note.id}/attachments`).send({ path: slot.path, fileName: 'nf.pdf', body: 'NF do fornecedor' }).expect(201)).body;
+    expect(entry).toMatchObject({ body: 'NF do fornecedor', attachment: { file_name: 'nf.pdf', content_type: 'application/pdf', size_bytes: pdf.length } });
+    const detail = (await paula.get(`/api/notes/${note.id}`).expect(200)).body;
+    expect(detail.entries[0].attachment.id).toBe(entry.attachment.id);
+    expect((await paula.get('/api/notes').expect(200)).body.find((n: { id: number }) => n.id === note.id)).toMatchObject({ attachments: 1 });
+    await paula.get(`/api/notes/attachments/${entry.attachment.id}`).expect(302);
+    await renan.get(`/api/notes/attachments/${entry.attachment.id}`).expect(404);
+    await renan.post(`/api/notes/${note.id}/attachments/upload`).send({ contentType: 'application/pdf', size: 10 }).expect(404);
+    await paula.post(`/api/notes/${note.id}/attachments/upload`).send({ contentType: 'text/html', size: 10 }).expect(400);
+    const missing = (await paula.post(`/api/notes/${note.id}/attachments/upload`).send({ contentType: 'image/png', size: 10 }).expect(200)).body;
+    await paula.post(`/api/notes/${note.id}/attachments`).send({ path: missing.path, fileName: 'x.png' }).expect(400);
+    await paula.delete(`/api/notes/${note.id}/entries/${entry.id}`).expect(204);
+    await paula.get(`/api/notes/attachments/${entry.attachment.id}`).expect(404);
   });
 });

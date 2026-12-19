@@ -1327,6 +1327,35 @@ body:has(.notes-fab-tl) .topbar { padding-left: 84px; }
 .notes-bubble:hover .notes-bubble-meta .link-button, .notes-bubble-meta .link-button:focus { opacity: 1; }
 .notes-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px; border-top: 1px solid var(--border); }
 .notes-composer textarea { flex: 1; resize: none; min-height: 44px; }
+.notes-composer .icon-btn { height: 44px; flex: none; }
+.notes-item-chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.notes-check-progress { display: inline-flex; align-items: center; gap: 4px; font-size: .74rem; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes-check-progress.complete { color: var(--ok, #15803d); }
+.notes-check-bar { width: 34px; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.notes-check-bar > span { display: block; height: 100%; background: currentColor; border-radius: 2px; }
+.notes-attach-count { display: inline-flex; align-items: center; gap: 3px; font-size: .74rem; color: var(--muted); }
+.notes-checklist { border-bottom: 1px solid var(--border); padding: 8px 12px; max-height: 38%; overflow-y: auto; flex: none; }
+.notes-form .notes-checklist { border: 1px solid var(--border); border-radius: 10px; max-height: none; }
+.notes-checklist-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.notes-checklist-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.notes-checklist-items li { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.notes-checklist-items li input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.notes-checklist-items li .input-sm { flex: 1; min-width: 0; }
+.notes-checklist-items li .icon-btn { width: 28px; height: 28px; opacity: .55; }
+.notes-checklist-items li:hover .icon-btn { opacity: 1; }
+.notes-check-text { flex: 1; min-width: 0; border: 0; background: none; font: inherit; text-align: left; padding: 4px 2px; border-radius: 6px; cursor: text; overflow-wrap: anywhere; color: var(--text); }
+.notes-checklist-items li.done .notes-check-text { text-decoration: line-through; color: var(--muted); }
+.notes-checklist-add { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.notes-checklist-add .input-sm { flex: 1; min-width: 0; }
+.notes-form-extras { gap: 8px; align-items: center; flex-wrap: wrap; }
+.notes-file-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: .85rem; }
+.notes-file-list li { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.notes-attach-img { display: block; margin: -2px -4px 4px; }
+.notes-attach-img img { display: block; width: 240px; max-width: 100%; height: 170px; border-radius: 8px; object-fit: cover; background: var(--surface-2); }
+.notes-attach-file { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; border-radius: 8px; background: var(--surface-2); color: var(--text); text-decoration: none; }
+.notes-attach-file:hover { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); }
+.notes-attach-file .icon { color: var(--danger); flex: none; }
+.notes-attach-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
 @media (max-width: 960px) {
   .notes-fab-tr, .notes-fab-tl { top: 128px; width: 46px; height: 46px; }
   body:has(.notes-fab-tr) .topbar, body:has(.notes-fab-tl) .topbar { padding-left: 14px; padding-right: 14px; }
@@ -1335,5 +1364,6 @@ body:has(.notes-fab-tl) .topbar { padding-left: 84px; }
   .notes-fab-tl, .notes-fab-bl { left: 14px; }
   .notes-panel { left: 8px !important; right: 8px !important; top: 70px !important; bottom: calc(76px + env(safe-area-inset-bottom)) !important; width: auto; height: auto; }
   .notes-bubble-meta .link-button { opacity: 1; }
+  .notes-checklist-items li .icon-btn { opacity: 1; }
 }
 @media print { .notes-fab, .notes-panel { display: none; } }

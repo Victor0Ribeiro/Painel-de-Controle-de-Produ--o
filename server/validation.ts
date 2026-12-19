@@ -531,6 +531,7 @@ export const noteThreadSchema = z.object({
   body: text(2000).optional(),
   linkPath: noteLink,
   linkLabel: text(80).nullable().optional(),
+  checklist: z.array(text(200).min(1, 'Item do checklist vazio')).max(50, 'No máximo 50 itens de uma vez').optional(),
 });
 export const noteThreadUpdateSchema = z.object({
   title: text(80).min(1, 'Dê um título à anotação').optional(),
@@ -539,3 +540,10 @@ export const noteThreadUpdateSchema = z.object({
 });
 export const noteEntrySchema = z.object({ body: text(2000).min(1, 'Escreva alguma coisa') });
 export const noteQuery = z.object({ done: z.enum(['0', '1']).optional(), q: text(80).optional() });
+export const noteChecklistSchema = z.object({ body: text(200).min(1, 'Escreva o item do checklist') });
+export const noteChecklistUpdateSchema = z.object({
+  body: text(200).min(1, 'Escreva o item do checklist').optional(),
+  done: z.boolean().optional(),
+});
+export const noteUploadSchema = z.object({ contentType: text(100).min(1), size: z.number().int().positive() });
+export const noteAttachmentSchema = z.object({ path: text(200).min(1), fileName: text(200).min(1), body: text(2000).optional() });
