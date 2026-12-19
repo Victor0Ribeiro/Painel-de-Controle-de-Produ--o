@@ -84,6 +84,8 @@ export const CAPABILITIES = {
   'maintenance.machines': ['MANUTENCAO', 'PPCP', 'TI'],
   /** Indicadores da manutenção. */
   'maintenance.reports': ['MANUTENCAO', 'PPCP', 'TI'],
+  /** Criar e gerir tarefas e escopos de qualquer setor (líderes também, só no próprio setor). */
+  'tasks.manage': ['PPCP', 'TI'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Capability = keyof typeof CAPABILITIES;

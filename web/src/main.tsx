@@ -80,6 +80,12 @@ const Plates = screen(() => import('./pages/Plates.tsx'));
 const PlateDetail = screen(() => import('./pages/Plates.tsx').then((m) => ({ default: m.PlateDetailPage })));
 const Movements = screen(() => import('./pages/Movements.tsx'));
 const AddressDrive = screen(() => import('./pages/AddressDrive.tsx'));
+const TaskBoard = screen(() => import('./pages/TaskBoard.tsx'));
+const MyTasks = screen(() => import('./pages/MyTasks.tsx'));
+const TaskScopes = screen(() => import('./pages/TaskScopes.tsx'));
+const TaskScopePage = screen(() => import('./pages/TaskScopes.tsx').then((m) => ({ default: m.TaskScopePage })));
+const TaskDetail = screen(() => import('./pages/TaskDetail.tsx'));
+const TaskForm = screen(() => import('./pages/TaskForm.tsx'));
 const PlateLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.PlateLabels })));
 const LocationLabels = screen(() => import('./pages/Labels.tsx').then((m) => ({ default: m.LocationLabels })));
 
@@ -121,6 +127,9 @@ const SCREEN_ELEMENTS: Record<string, ReactElement> = {
   '/avaliacoes': <Evaluations />,
   '/cadastros': <Registry />,
   '/tintas': <Paints />,
+  '/tarefas': <TaskBoard />,
+  '/tarefas/minhas': <MyTasks />,
+  '/tarefas/escopos': <TaskScopes />,
 };
 
 const THEME_LABEL: Record<ThemeMode, { label: string; icon: IconName }> = {
@@ -296,12 +305,16 @@ function Shell() {
             {can('items.read') && <Route path="/roteiros/:id" element={<ItemEdit />} />}
             {can('maintenance.open') && <Route path="/manutencao/novo" element={<MaintenanceNew />} />}
             {can('maintenance.open') && <Route path="/manutencao/:id" element={<MaintenanceDetail />} />}
+            <Route path="/tarefas/nova" element={<TaskForm />} />
+            <Route path="/tarefas/escopos/:id" element={<TaskScopePage />} />
+            <Route path="/tarefas/:id/editar" element={<TaskForm />} />
+            <Route path="/tarefas/:id" element={<TaskDetail />} />
             <Route path="*" element={<p className="empty">Página não encontrada ou sem acesso para o seu perfil.</p>} />
           </Routes>
           </Suspense>
         </main>
       </div>
-      {me && <NotesButton userId={me.id} />}
+      {me && <NotesButton userId={me.id} canCreateTasks={me.capabilities.includes('tasks.manage') || me.ledSectorId !== null} />}
 
       <nav className="bottom-nav" aria-label="Atalhos">
         {bottom.map((item) => (

@@ -23,6 +23,7 @@ import { supplyRoutes } from './supply-routes.ts';
 import { inventoryRoutes } from './inventory-routes.ts';
 import { salesRoutes } from './sales-routes.ts';
 import { notesRoutes } from './notes-routes.ts';
+import { tasksRoutes } from './tasks-routes.ts';
 import { SECURITY_HEADERS } from './csp.ts';
 import { pushFromEnv, type PushService } from './domain/push.ts';
 import { LocalStorage, storageFromEnv, type FileStorage } from './storage.ts';
@@ -268,6 +269,7 @@ export function createApp(db: Db, options: AppOptions = {}): express.Express {
   app.use('/api', inventoryRoutes(db));
   app.use('/api', floorRoutes(db));
   app.use('/api/notes', notesRoutes(db, storage));
+  app.use('/api', tasksRoutes(db));
   app.use('/api', maintenanceRoutes(db, storage, options.push ?? pushFromEnv()));
   app.use('/api', resourceRoutes(db));
   app.use('/api', (_req, res) => { res.status(404).json({ error: 'Rota não encontrada.' }); });

@@ -23,7 +23,7 @@ const nearestCorner = (x: number, y: number): Corner =>
  * Floating button of personal notes: each person sees only their own. It can be dragged to any corner (kept
  * per person on this device) and opens a window of mini chats, each optionally linked to a screen.
  */
-export function NotesButton({ userId }: { userId: number }) {
+export function NotesButton({ userId, canCreateTasks }: { userId: number; canCreateTasks: boolean }) {
   const [corner, setCorner] = usePersisted<Corner>(`mrp.notes.corner.${userId}`, 'tr');
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(0);
@@ -65,12 +65,12 @@ export function NotesButton({ userId }: { userId: number }) {
         <Icon name="note" size={22} />
         {count > 0 && <span className="notes-count">{count > 99 ? '99+' : count}</span>}
       </button>
-      {open && <NotesPanel corner={corner} onClose={close} onCount={setCount} />}
+      {open && <NotesPanel corner={corner} onClose={close} onCount={setCount} canCreateTasks={canCreateTasks} />}
     </>
   );
 }
 
-function NotesPanel({ corner, onClose, onCount }: { corner: Corner; onClose: () => void; onCount: (n: number) => void }) {
+function NotesPanel({ corner, onClose, onCount, canCreateTasks }: { corner: Corner; onClose: () => void; onCount: (n: number) => void; canCreateTasks: boolean }) {
   const [view, setView] = useState<View>({ kind: 'list' });
   const toList = useCallback(() => setView({ kind: 'list' }), []);
   const toThread = useCallback((id: number) => setView({ kind: 'thread', id }), []);
@@ -83,7 +83,7 @@ function NotesPanel({ corner, onClose, onCount }: { corner: Corner; onClose: () 
     <section className={`notes-panel notes-panel-${corner}`} role="dialog" aria-label="Minhas anotações">
       {view.kind === 'list' && <ThreadList onOpen={toThread} onNew={() => setView({ kind: 'new' })} onClose={onClose} onCount={onCount} />}
       {view.kind === 'new' && <NewThread onBack={toList} onCreated={toThread} />}
-      {view.kind === 'thread' && <ThreadView id={view.id} onBack={toList} onClose={onClose} />}
+      {view.kind === 'thread' && <ThreadView id={view.id} onBack={toList} onClose={onClose} canCreateTasks={canCreateTasks} />}
     </section>
   );
 }
@@ -213,7 +213,7 @@ function NewThread({ onBack, onCreated }: { onBack: () => void; onCreated: (id: 
   );
 }
 
-function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; onClose: () => void }) {
+function ThreadView({ id, onBack, onClose, canCreateTasks }: { id: number; onBack: () => void; onClose: () => void; canCreateTasks: boolean }) {
   const navigate = useNavigate();
   const [thread, setThread] = useState<NoteThreadDetail | null>(null);
   const [text, setText] = useState('');
@@ -283,6 +283,10 @@ function ThreadView({ id, onBack, onClose }: { id: number; onBack: () => void; o
           aria-label={thread.done_at ? 'Reabrir' : 'Marcar como resolvida'} title={thread.done_at ? 'Reabrir' : 'Marcar como resolvida'}>
           <Icon name={thread.done_at ? 'undo' : 'check'} size={17} />
         </button>
+        {canCreateTasks && (
+          <button type="button" className="icon-btn" onClick={() => { navigate(`/tarefas/nova?nota=${id}`); onClose(); }}
+            aria-label="Virar tarefa" title="Virar tarefa (título, texto, checklist e tela vão para a tarefa)"><Icon name="clipboardCheck" size={17} /></button>
+        )}
         <button type="button" className="icon-btn" onClick={() => void removeThread()} aria-label="Apagar anotação" title="Apagar"><Icon name="trash" size={17} /></button>
       </header>
       {thread.link_path && (

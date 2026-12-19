@@ -26,7 +26,7 @@ export interface MenuScreen {
   hint?: string;
 }
 
-export type AreaId = 'vendas' | 'compras' | 'planejamento' | 'producao' | 'qualidade' | 'manutencao' | 'cadastros';
+export type AreaId = 'vendas' | 'compras' | 'planejamento' | 'producao' | 'qualidade' | 'manutencao' | 'tarefas' | 'cadastros';
 
 export interface MenuArea {
   id: AreaId;
@@ -95,6 +95,14 @@ export const MENU_AREAS: MenuArea[] = [
       { to: '/manutencao/maquinas', label: 'Máquinas', icon: 'factory', access: 'maintenance.open', hint: 'Cadastro e histórico' },
       { to: '/manutencao/planos', label: 'Preventiva programada', icon: 'calendar', access: 'maintenance.machines', hint: 'Planos e checklist' },
       { to: '/manutencao/indicadores', label: 'Indicadores da manutenção', icon: 'target', access: 'maintenance.reports', hint: 'MTBF, MTTR, custos e OEE' },
+    ],
+  },
+  {
+    id: 'tarefas', title: 'Tarefas', icon: 'clipboardCheck',
+    screens: [
+      { to: '/tarefas', label: 'Quadro de tarefas', icon: 'layers', access: () => true, hint: 'A fazer, fazendo, aguardando e feitas' },
+      { to: '/tarefas/minhas', label: 'Minhas tarefas', icon: 'user', access: () => true, hint: 'O que foi atribuído a mim' },
+      { to: '/tarefas/escopos', label: 'Escopos', icon: 'target', access: () => true, hint: 'Projetos e o progresso de cada um' },
     ],
   },
   {

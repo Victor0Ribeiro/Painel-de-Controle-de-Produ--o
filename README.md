@@ -190,6 +190,13 @@ ficam no servidor, então o que foi escrito no PC aparece no celular.
   horas paradas, prejuízo, custo de fora, causas e o trabalho de cada técnico. Também o **OEE por máquina**
   (disponibilidade × performance × qualidade) e as peças críticas abaixo do mínimo.
 
+**Tarefas**
+- **Quadro de tarefas.** Escopos (projetos) com tarefas e subtarefas; o progresso sai das subtarefas marcadas.
+  Quadro com as colunas A fazer, Fazendo, Aguardando e Feita (arrasta para mudar), filtros por escopo, setor e
+  pessoa, e **Minhas tarefas** agrupadas por prazo. Só líderes de setor, PPCP e TI criam e atribuem (o líder, só
+  no próprio setor). Cada tarefa é pública, só do time ou só dos atribuídos; quem foi atribuído muda o status e
+  marca subtarefas, e todo mundo que vê comenta. Tudo fica no histórico. Uma anotação pessoal pode **virar tarefa**.
+
 **Gestão**
 - **Indicadores de qualidade.** FPY, % de retrabalho e % de refugo no período, com a pizza das peças e as tabelas
   por processo, por pessoa e por item, e o **Pareto** dos motivos de refugo e de retrabalho (em destaque os que

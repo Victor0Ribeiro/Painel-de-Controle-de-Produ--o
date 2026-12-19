@@ -17,6 +17,8 @@ export interface HomeSummary {
   producao?: { my_queue?: number; steps_in_progress: number; steps_today: number; picking_pending: number; stations_stopped: number };
   qualidade?: { days: number; total: number; rework_rate: number; scrap_rate: number; fpy: number; top_scrap_reason: string | null };
   manutencao?: { open: number; urgent: number; machines_stopped: number; preventives_overdue: number };
+  /** Tasks assigned to the person. */
+  tarefas?: { open: number; late: number; waiting: number };
 }
 
 const QUALITY_DAYS = 7;
@@ -98,19 +100,30 @@ function maintenance(db: Db, today: string) {
   }, today);
 }
 
+/** The person's own tasks (assigned to them), not yet done. */
+function tasks(db: Db, userId: number, today: string) {
+  const mine = `FROM mrp.tasks t JOIN mrp.task_assignees a ON a.task_id = t.id WHERE a.operator_id = ? AND t.status <> 'FEITA'`;
+  return counts(db, {
+    open: `SELECT COUNT(*) ${mine}`,
+    late: `SELECT COUNT(*) ${mine} AND t.due_date < ?`,
+    waiting: `SELECT COUNT(*) ${mine} AND t.status = 'AGUARDANDO'`,
+  }, userId, userId, today, userId);
+}
+
 const skip = Promise.resolve(undefined);
 
 /** Builds only the blocks this person may see; independent blocks are read together. */
 export async function homeSummary(db: Db, user: Principal & { id: number }): Promise<HomeSummary> {
   const today = todayStamp();
   const any = (...caps: Capability[]) => caps.some((c) => can(user, c));
-  const [vendas, compras, planejamento, producao, qualidade, manutencao] = await Promise.all([
+  const [vendas, compras, planejamento, producao, qualidade, manutencao, tarefas] = await Promise.all([
     any('sales.read') ? sales(db, today) : skip,
     supply(db, user, today),
     any('orders.read') ? planning(db, today) : skip,
     any('production.report', 'production.board', 'picking') ? production(db, user, today) : skip,
     any('quality.read') ? quality(db, today) : skip,
     maintenance(db, today),
+    tasks(db, user.id, today),
   ]);
-  return { today, vendas, compras, planejamento, producao, qualidade, manutencao };
+  return { today, vendas, compras, planejamento, producao, qualidade, manutencao, tarefas };
 }

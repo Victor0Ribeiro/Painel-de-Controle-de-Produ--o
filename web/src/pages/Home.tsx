@@ -99,6 +99,14 @@ function metricsOf(id: AreaId, s: HomeSummary): Metric[] {
         { label: 'Chamados em aberto', value: m.open, to: '/manutencao' },
       ]) : [];
     }
+    case 'tarefas': {
+      const t = s.tarefas;
+      return t ? list([
+        { label: 'Minhas tarefas atrasadas', value: t.late, to: '/tarefas/minhas', tone: 'danger', alert: true },
+        { label: 'Minhas tarefas em aberto', value: t.open, to: '/tarefas/minhas', tone: 'info', alert: true },
+        { label: 'Aguardando algo', value: t.waiting, to: '/tarefas/minhas', tone: 'warn' },
+      ]) : [];
+    }
     default:
       return [];
   }

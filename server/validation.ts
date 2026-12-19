@@ -13,6 +13,7 @@ import { STOCK_SITUATIONS } from './domain/stock.ts';
 import { ADJUSTMENT_REASONS, ADJUSTMENT_STATUSES, RECEIPT_STATUSES } from './domain/supply-types.ts';
 import { LOCATION_KINDS, MOVEMENT_TYPES } from './domain/inventory-types.ts';
 import { NOTE_LINK_PATTERN } from './domain/codes.ts';
+import { TASK_PRIORITIES, TASK_STATUSES, TASK_VISIBILITIES } from './domain/tasks-types.ts';
 import { ROLES } from './permissions.ts';
 
 const id = z.coerce.number().int().positive();
@@ -547,3 +548,37 @@ export const noteChecklistUpdateSchema = z.object({
 });
 export const noteUploadSchema = z.object({ contentType: text(100).min(1), size: z.number().int().positive() });
 export const noteAttachmentSchema = z.object({ path: text(200).min(1), fileName: text(200).min(1), body: text(2000).optional() });
+
+/* ---------- tasks ---------- */
+
+const taskTitle = text(120).min(1, 'Dê um título à tarefa');
+export const taskSchema = z.object({
+  title: taskTitle,
+  description: text(4000).nullable().optional(),
+  scopeId: optionalId,
+  priority: z.coerce.number().int().min(TASK_PRIORITIES[0]).max(TASK_PRIORITIES[TASK_PRIORITIES.length - 1], 'Prioridade inválida'),
+  dueDate: date.nullable().optional(),
+  sectorId: optionalId,
+  visibility: z.enum(TASK_VISIBILITIES),
+  assigneeIds: z.array(id).max(30, 'No máximo 30 pessoas numa tarefa'),
+  linkPath: noteLink,
+  linkLabel: text(80).nullable().optional(),
+});
+export const taskCreateSchema = taskSchema.extend({
+  items: z.array(text(200).min(1, 'Subtarefa vazia')).max(100, 'No máximo 100 subtarefas').optional(),
+});
+export const taskStatusSchema = z.object({ status: z.enum(TASK_STATUSES), note: text(300).optional() });
+export const taskItemSchema = z.object({ body: text(200).min(1, 'Escreva a subtarefa') });
+export const taskItemUpdateSchema = z.object({ body: text(200).min(1, 'Escreva a subtarefa').optional(), done: z.boolean().optional() });
+export const taskCommentSchema = z.object({ message: text(2000).min(1, 'Escreva o comentário') });
+export const taskQuery = z.object({
+  scope: id.optional(), sector: id.optional(), assignee: id.optional(), mine: z.enum(['0', '1']).optional(),
+  status: z.enum(TASK_STATUSES).optional(), q: text(80).optional(), done: z.enum(['recent', 'all']).optional(),
+});
+export const taskScopeSchema = z.object({
+  title: text(120).min(1, 'Dê um nome ao escopo'),
+  description: text(4000).nullable().optional(),
+  sectorId: optionalId,
+});
+export const taskScopeUpdateSchema = taskScopeSchema.partial().extend({ closed: z.boolean().optional() });
+export const taskScopeQuery = z.object({ closed: z.enum(['0', '1']).optional() });

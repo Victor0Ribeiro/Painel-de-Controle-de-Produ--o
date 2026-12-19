@@ -143,17 +143,17 @@ export function ChecklistBlock({ noteId, items, onChange }: { noteId: number; it
 }
 
 /** Checklist typed before the note exists (new-note form): plain text items, saved together with the note. */
-export function ChecklistDraft({ items, onChange }: { items: string[]; onChange: (items: string[]) => void }) {
+export function ChecklistDraft({ items, onChange, title = 'Checklist', max = 50 }: { items: string[]; onChange: (items: string[]) => void; title?: string; max?: number }) {
   const [draft, setDraft] = useState('');
   const add = () => {
     const body = draft.trim();
-    if (!body || items.length >= 50) return;
+    if (!body || items.length >= max) return;
     onChange([...items, body]);
     setDraft('');
   };
   return (
     <div className="notes-checklist">
-      <div className="notes-checklist-head"><strong className="small">Checklist</strong></div>
+      <div className="notes-checklist-head"><strong className="small">{title}</strong></div>
       <ul className="notes-checklist-items">
         {items.map((body, index) => (
           <li key={`${index}-${body}`}>
